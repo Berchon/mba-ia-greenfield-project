@@ -105,3 +105,47 @@ Skip documentation lookup only for trivial operations such as:
 
 If a library is involved and there is uncertainty, documentation lookup is mandatory.
 If the documentation returned does not match the installed version, flag the discrepancy before proceeding.
+
+## Language Policy
+
+All repository artifacts MUST be written in **English**:
+
+- Instructions, technical decisions, planning artifacts (`context.md`, `validation.md`, `library-refs.md`, `phase-NN-<slug>.md`, `progress.md`), and governance docs
+- Source code, identifiers, types, comments, log messages, error messages, and tests
+- Git branch names and Conventional Commit messages
+
+Exception: `INSTRUCTIONS.md` is preserved verbatim in Portuguese as the official challenge statement.
+
+## Antigravity Foundation & Governance
+
+`INSTRUCTIONS.md` has final authority over all rules and acceptance criteria in this repository.
+
+- **Synchronized instruction files:** `AGENTS.md` and `GEMINI.md` are symlinks to `CLAUDE.md` at the repository root, `nestjs-project/`, and `next-frontend/` (deduplicated automatically by Antigravity).
+- **Ported Antigravity foundation (`.agents/`):**
+  - **Skills:** `.agents/skills.json` registers `.claude/skills` and `.agents/skills` without duplicating files.
+  - **Rules:** `.agents/rules/*.md` holds the 17 glob-triggered rules (`trigger: glob`) ported from `.claude/rules/`.
+  - **Hook:** `.agents/hooks.json` runs `.agents/hooks/remind-skills.sh` on `PreInvocation` (`invocationNum == 0`).
+  - **Workspace Plugin:** `.agents/plugins/streamtube-workflow/` bundles the 6 read-only pipeline subagents, the independent `reviewer` subagent, and project-scoped MCP servers (`streamtube-postgres` and `streamtube-context7`; `streamtube-postgres` targets `localhost` intentionally because the MCP server executes on the host via `npx`, mirroring `.mcp.json`).
+  - **Sync Script:** `.agents/scripts/sync-from-claude.py` regenerates `.agents/rules/*.md` and the 6 ported pipeline subagents from `.claude/` sources; verify parity with `python3 .agents/scripts/sync-from-claude.py --check`.
+
+### Claude Code to Antigravity Tool Mapping
+
+When executing skills in `.claude/skills/`, map Claude Code tool names to Antigravity native tools:
+
+| Claude Code Tool | Antigravity Equivalent |
+| :--- | :--- |
+| `AskUserQuestion` | `ask_question` |
+| `Agent` (`subagent_type`) | `invoke_subagent` (using workspace plugin agents in `.agents/plugins/streamtube-workflow/agents/`) |
+| `TaskCreate` / `TaskUpdate` | `update_steps` |
+| `Read` / `Edit` / `Write` | `read_file` / `edit_file` / `write_file` |
+| `Bash` / `Grep` / `Glob` | `run_command` (prefer `rg`, `grep`, `find`, `stat` inside sandbox) |
+| `WebSearch` | `search_web` |
+| `context7` MCP | `streamtube-context7` MCP server (`.agents/plugins/streamtube-workflow/mcp_config.json`) |
+
+### Governance Documents (Progressive Disclosure)
+
+Consult on demand before starting or auditing any stage or Step Implementation:
+
+- `.agents/workflow/WORKFLOW_RULES.md` — Stage/SI execution protocol, Hybrid 2C model selection, dual-agent review cycle, Docker DoD gates, and Git Flow rules.
+- `.agents/workflow/models-reference.md` — Dynamic model and effort catalog (`agy models`, 15-day revalidation policy).
+- `.agents/workflow/ACCEPTANCE_CHECKLIST.md` — Universal and active-phase acceptance criteria and automatic-failure checks (`INSTRUCTIONS.md` mirror).

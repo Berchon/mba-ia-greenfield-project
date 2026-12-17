@@ -1,0 +1,6 @@
+{
+  "name": "streamtube-workflow",
+  "displayName": "StreamTube Workflow",
+  "version": "1.0.0",
+  "description": "Antigravity port of StreamTube pipeline read-only subagents, independent reviewer subagent, and project-scoped MCP servers (PostgreSQL and Context7)."
+}
