@@ -142,10 +142,17 @@ When executing skills in `.claude/skills/`, map Claude Code tool names to Antigr
 | `WebSearch` | `search_web` |
 | `context7` MCP | `streamtube-context7` MCP server (`.agents/plugins/streamtube-workflow/mcp_config.json`) |
 
+### `next-task` Trigger & Post-Stage Review Gate
+
+- **`"próxima task"` / `"next task"` / `"qual o próximo passo"` / `/next-task`:** activate `.agents/skills/next-task/SKILL.md` (strictly read-only). This is the **only** command that runs `agy models` (`BypassSandbox: true`), displays the full live model table, dynamically computes Executor/Reviewer recommendations based on real task complexity, prints the exact next command, and **STOPS**. Execution commands (`/research`, `/plan-*`, `/implement`) run directly without reprinting the model table.
+- **After completing any pipeline stage (`/research`, `/plan-*`, `/implement` per `SI-NN.x`, or closing):** follow `.agents/workflow/WORKFLOW_RULES.md` §5–§6 automatically **before** presenting the final summary or committing:
+  - On **code stages** (`/implement` / `SI-NN.x`), run `simplify` on changed code **before** calling the Reviewer, then re-run affected tests/`tsc`/`lint`. Skip `simplify` on docs-only stages (`/research`, `/plan-*`), and **never** run `simplify` after `APPROVED`.
+  - Invoke the independent Reviewer (`agy --model <MODEL_ID>` if a different Reviewer model was specified; otherwise `invoke_subagent` with `TypeName: "reviewer"` in read-only mode) and iterate until `APPROVED` (circuit breaker: max **3 rounds**, then escalate to the human).
+
 ### Governance Documents (Progressive Disclosure)
 
 Consult on demand before starting or auditing any stage or Step Implementation:
 
-- `.agents/workflow/WORKFLOW_RULES.md` — Stage/SI execution protocol, Hybrid 2C model selection, dual-agent review cycle, Docker DoD gates, and Git Flow rules.
+- `.agents/workflow/WORKFLOW_RULES.md` — Stage/SI execution protocol, `next-task` dynamic model selection, `simplify` + independent review consensus loop, Docker DoD gates, and Git Flow rules.
 - `.agents/workflow/models-reference.md` — Dynamic model and effort catalog (`agy models`, 15-day revalidation policy).
 - `.agents/workflow/ACCEPTANCE_CHECKLIST.md` — Universal and active-phase acceptance criteria and automatic-failure checks (`INSTRUCTIONS.md` mirror).
