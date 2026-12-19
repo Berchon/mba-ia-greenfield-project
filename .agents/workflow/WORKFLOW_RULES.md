@@ -37,42 +37,65 @@ This document defines the mandatory operational protocol for delivering project 
 
 ---
 
-## 4. Hybrid 2C Model Selection Protocol
+## 4. Model Selection via `next-task` (Read-Only Navigator)
 
-1. **At the start of each major stage (`Setup`, `Research`, `Planning`, `Implementation`, `Closing`):**
-   - Run `agy models` dynamically (never guess or invent model IDs).
+Model selection and the live model inventory are shown **only** when the user invokes the `next-task` navigator (`"próxima task"`, `"next task"`, `"qual o próximo passo"`, or `/next-task`). Execution commands (`/research`, `/plan-*`, `/implement`) run directly in the model the user already chose, without reprinting the model table or stopping again.
+
+1. **Read-only `next-task` flow:**
+   - Activate `.agents/skills/next-task/SKILL.md`.
+   - Detect the exact next stage or `SI-NN.x` from repository artifacts (never guess):
+     - No `docs/decisions/technical-decisions-phase-NN-*.md` → **Stage 1 — Research** (`/research phase NN`)
+     - Decisions exist, no `docs/phases/phase-NN-*/context.md` → **Stage 2 — Planning (`plan-context`)** (`/plan-context NN`)
+     - `context.md` exists, no `validation.md` → **Stage 2 — Planning (`plan-validate`)** (`/plan-validate NN`)
+     - `validation.md` exists with `status: dirty` → **Stage 2 — Planning (`plan-resolve`)** (`/plan-resolve NN`, then re-validate)
+     - `validation.md` is `status: clean`, no `phase-NN-*.md` → **Stage 2 — Planning (`plan-build`)** (`/plan-build NN`)
+     - `phase-NN-*.md` exists, no `progress.md` or pending `SI-NN.x` → **Stage 3 — Implementation** (`/implement SI-NN.x`)
+     - All `SI-NN.x` complete → **Stage 4 — Closing** (Docker DoD, `CLAUDE.md`, `ACCEPTANCE_CHECKLIST.md`)
+   - **Never modify files, create branches, or execute the detected stage.** Only report state, display the tables below, print the exact command to run next, and STOP for human confirmation.
+2. **Dynamic model resolution (never hardcode):**
+   - Run `agy models` dynamically with `BypassSandbox: true` (inside the standard sandbox it fails with `read-only file system` on `~/.gemini/antigravity-cli/installation_id`). Never guess or invent model IDs.
    - Apply the **15-day validity policy** on `.agents/workflow/models-reference.md`:
      - If `Last updated` is older than 15 days (or missing), revalidate all listed models via `search_web` and update `models-reference.md`.
-     - If within 15 days but `agy models` returns a new model ID absent from `models-reference.md`, research only the new model(s) and update the file.
-   - Display the **full table of all available models and effort levels** for transparency.
-   - Present the technical proposal for the stage, recommend **Executor** and **Reviewer** models separately (with justification from `models-reference.md`), and **STOP for explicit human model selection/approval**.
-2. **At the opening of `Implementation` (when all `SI-NN.x` are known):**
-   - Present a single complexity-mapped recommendation table covering all planned `SI-NN.x`.
-3. **Before each individual `SI-NN.x`:**
-   - Present the SI proposal plus a concise confirmation line without reprinting the full 20-model table:
-     > *"Suggested models for `SI-NN.X`: Executor `<model-id>` | Reviewer `<model-id>` — confirm or choose another?"*
+     - If within 15 days but `agy models` returns a new model ID absent from `models-reference.md` (or removes an existing one), research the new model(s) and update the file.
+   - Display the **full table of all available live models and effort levels** for transparency.
+   - **Evaluate the actual complexity of the detected task/phase** (reading the relevant bullets in `docs/project-plan.md`, `INSTRUCTIONS.md`, or the `SI-NN.x` spec in `phase-NN-*.md`), apply the guidelines in `models-reference.md` §2, and **compute** the best Executor + Reviewer + effort dynamically using live `agy models` IDs.
+   - Render the stage recommendation table using this output format (no hardcoded model IDs — fill dynamically every time):
+
+     | Stage | Complexity | Recommended Executor | Recommended Reviewer | Rationale |
+     | :--- | :--- | :--- | :--- | :--- |
+     | **Stage 1 — Research** (`research`) | `<assessed tier>` | `<live-model-id>` | `<cross-family-live-model-id>` | `<reason tied to this phase's real decisions>` |
+     | **Stage 2 — Planning** (`plan-context`, `plan-validate`, `plan-resolve`) | `<assessed tier>` | `<live-model-id>` | `<cross-family-live-model-id>` | `<reason tied to this phase's scope>` |
+     | **Stage 2 — Planning** (`plan-build`) | `<assessed tier>` | `<live-model-id>` | `<cross-family-live-model-id>` | `<reason tied to contracts/events/SI slicing>` |
+     | **Stage 2 — Planning** (`plan-test-specs`, optional) | `<assessed tier>` | `<live-model-id>` | `<cross-family-live-model-id>` | `<reason tied to test surface>` |
+     | **Stage 3 — Implementation** (`implement` — per `SI-NN.x`) | `<per-SI tier>` | `<map per SI after plan-build>` | `<cross-family per SI>` | `<reason tied to each SI's real complexity>` |
+     | **Stage 4 — Closing** (DoD, `CLAUDE.md`, audit) | `<assessed tier>` | `<live-model-id>` | `<cross-family-live-model-id>` | `<reason tied to DoD/acceptance risk>` |
+
+   - **STOP** after printing the exact command to run next so the user can switch models or confirm.
+3. **When entering `Implementation` (after `plan-build` exists):**
+   - `next-task` maps the actual planned `SI-NN.x` items individually by their real complexity (e.g., boilerplate/config vs. async queue/worker/streaming).
 
 ---
 
-## 5. Invoking Executor & Independent Reviewer
+## 5. Invoking the Independent Reviewer
 
-- **Reviewer using a different model than the active session:**
+Independent review runs **automatically at the end of every pipeline stage** (`/research`, `/plan-*`, `/implement` per `SI-NN.x`, and Closing) **before** presenting the final summary or committing.
+
+- **If the user specified a different Reviewer model than the active session:**
   ```bash
   agy --model <MODEL_ID> --mode auto --output-format json -p "<REVIEWER_PROMPT>"
   ```
   - The prompt MUST instruct the Reviewer to follow `.agents/plugins/streamtube-workflow/agents/reviewer.md` strictly read-only.
   - Verify `git status` / `git diff` after the run to confirm the Reviewer made zero file modifications.
-- **Reviewer using the same model as the active session:**
-  - Invoke via `invoke_subagent` with `TypeName: "reviewer"` (clean read-only context).
-- **Cross-family preference:** prefer pairing different model families for Executor vs Reviewer (e.g., Gemini 4 Neon + Claude Sonnet 5.5) to minimize Self-Evaluation Bias.
+- **Otherwise (same model or no separate Reviewer model specified in the session):**
+  - Invoke via `invoke_subagent` with `TypeName: "reviewer"` (clean isolated read-only context, zero surprise quota cost on a heavier model).
+- **Cross-family preference:** when selecting via `next-task`, prefer pairing different model families for Executor vs. Reviewer to minimize Self-Evaluation Bias.
 
 ---
 
-## 6. Seven-Step Quality Cycle (Per Stage / Per SI)
+## 6. Quality Cycle (Per Stage / Per SI)
 
 1. **Explicit Human Trigger:** wait for human command to begin the stage or SI.
-2. **Pre-Stage/SI Proposal & Model Approval:** present technical proposal and obtain explicit human approval of Executor and Reviewer models/efforts.
-3. **Execution + Deterministic Gates:**
+2. **Execution + Deterministic Gates:**
    - Run the official project skill (`research`, `plan-*`, `implement`).
    - Run `python3 .agents/scripts/sync-from-claude.py --check` whenever `.claude/` or `.agents/` files are touched.
    - Run all applicable deterministic gates inside the Docker container (`docker compose exec nestjs-api ...`):
@@ -82,10 +105,15 @@ This document defines the mandatory operational protocol for delivering project 
      - `npm run lint`
    - Run applicable runtime verification (`docker compose ps`, `pg_isready`, storage/queue/worker/endpoint smoke tests).
    - **Zero assumptions:** report literal command outputs; never claim a check passed without running it after the final edit.
-4. **Independent Reviewer Audit & Consensus:**
-   - Submit scope, changed files, and literal check outputs to the independent Reviewer (`reviewer` or `agy --model`).
-   - If the Reviewer returns `CHANGES_REQUESTED`, Executor resolves findings, re-runs affected deterministic gates, and re-submits until explicit `APPROVED` consensus.
-5. **Mandatory Human Review:** present summary, clickable `file://` links, literal gate results, and Reviewer verdict to the human **before any commit**. If the human requests changes, repeat Steps 3–5.
+3. **`simplify` Pass (Code Stages Only — BEFORE Reviewer):**
+   - For **code stages** (`/implement` / `SI-NN.x`), run the `simplify` skill on the changed code **before** invoking the Reviewer, then re-run affected tests, `npx tsc --noEmit`, and `npm run lint`.
+   - For **docs-only stages** (`/research`, `/plan-*`), **skip `simplify`**.
+   - **Never run `simplify` after the Reviewer returns `APPROVED`** — modifying approved code invalidates the verdict. (If addressing `CHANGES_REQUESTED` requires a substantial rewrite, run `simplify` *before* re-submitting to the Reviewer.)
+4. **Independent Reviewer Audit & Consensus Loop (Max 3 Rounds):**
+   - Submit scope, changed files, and literal check outputs to the independent Reviewer (§5).
+   - If the Reviewer returns `CHANGES_REQUESTED`, the Executor addresses each concrete finding (or rebuts with factual evidence from code/spec/`INSTRUCTIONS.md`), re-runs affected deterministic gates, and re-submits until explicit `APPROVED` consensus.
+   - **Circuit breaker:** if no consensus is reached after **3 rounds**, **STOP and escalate to the human** with a concise summary of both positions so the human breaks the tie.
+5. **Mandatory Human Review:** present summary, clickable `file://` links, literal gate results, and Reviewer verdict to the human **before any commit**. If the human requests changes, repeat Steps 2–5.
 6. **Atomic Commit & Progress Update (Only After Human Approval):**
    - Commit in English using Conventional Commits (`feat(videos): ...`, `docs(phase-03): ...`, `chore(ai): ...`, `test(videos): ...`).
    - Update `docs/phases/phase-NN-<slug>/progress.md` after each SI.
