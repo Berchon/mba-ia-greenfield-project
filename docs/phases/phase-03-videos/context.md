@@ -3,7 +3,7 @@ kind: phase
 name: phase-03-videos
 sources_mtime:
   docs/project-plan.md: "2026-12-16T20:07:37-03:00"
-  docs/decisions/technical-decisions-phase-03-videos.md: "2026-12-19T22:19:39-03:00"
+  docs/decisions/technical-decisions-phase-03-videos.md: "2026-12-21T17:41:10-03:00"
   docs/decisions/technical-decisions-openapi-docs-nestjs.md: "2026-12-16T20:07:37-03:00"
   docs/phases/phase-01-configuracao-base/context.md: "2026-12-16T20:07:37-03:00"
   docs/phases/phase-02-auth/context.md: "2026-12-16T20:07:37-03:00"
@@ -43,15 +43,15 @@ sources_mtime:
 
 | Ref | Source | Scope | Topic | Status | Decision | Libraries | Renders in |
 |-----|--------|-------|-------|--------|----------|-----------|------------|
-| phase-03-videos/TD-01 | phase | Backend | Message Queue Technology & NestJS Integration | pending | — | — | — |
-| phase-03-videos/TD-02 | phase | Backend | Object Storage Client Library & Dual-Endpoint Configuration | pending | — | — | — |
-| phase-03-videos/TD-03 | phase | Backend | Object Storage Bucket & Key Organization | pending | — | — | — |
-| phase-03-videos/TD-04 | phase | Cross-layer | Large Video Upload Strategy (Up to 10GB, Non-Blocking… | pending | — | — | — |
-| phase-03-videos/TD-05 | phase | Backend | Video Processing Worker Architecture & Deployment | pending | — | — | — |
-| phase-03-videos/TD-06 | phase | Backend | Video Metadata Extraction & Thumbnail Generation Strategy… | pending | — | — | — |
-| phase-03-videos/TD-07 | phase | Cross-layer | Video Status Lifecycle & Processing Failure Handling | pending | — | — | — |
-| phase-03-videos/TD-08 | phase | Backend | Unique Short Video URL Identifier Strategy | pending | — | — | — |
-| phase-03-videos/TD-09 | phase | Cross-layer | Video Streaming Playback & Download Delivery Strategy | pending | — | — | — |
+| phase-03-videos/TD-01 | phase | Backend | Message Queue Technology & NestJS Integration | decided | A | @nestjs/bullmq, bullmq | — |
+| phase-03-videos/TD-02 | phase | Backend | Object Storage Client Library & Dual-Endpoint Configuration | decided | A | @aws-sdk/client-s3, @aws-sdk/s3-request-presigner | — |
+| phase-03-videos/TD-03 | phase | Backend | Object Storage Bucket & Key Organization | decided | A | — | — |
+| phase-03-videos/TD-04 | phase | Cross-layer | Large Video Upload Strategy (Up to 10GB, Non-Blocking…) | decided | A | — | — |
+| phase-03-videos/TD-05 | phase | Backend | Video Processing Worker Architecture & Deployment | decided | A | — | — |
+| phase-03-videos/TD-06 | phase | Backend | Video Metadata Extraction & Thumbnail Generation Strategy… | decided | A | — | — |
+| phase-03-videos/TD-07 | phase | Cross-layer | Video Status Lifecycle & Processing Failure Handling | decided | A | — | — |
+| phase-03-videos/TD-08 | phase | Backend | Unique Short Video URL Identifier Strategy | decided | A | — | — |
+| phase-03-videos/TD-09 | phase | Cross-layer | Video Streaming Playback & Download Delivery Strategy | decided | A | — | — |
 
 _Source files:_
 
@@ -73,7 +73,50 @@ _Source files:_
 
 ## Decisions Detail
 
-_No decided TDs yet._
+### phase-03-videos/TD-01
+
+**Recommendation:** Provides official NestJS 11 integration (`@nestjs/bullmq` v12.x), built-in job retry/backoff/`UnrecoverableError` semantics tailored to FFmpeg video processing, and a lightweight dedicated Redis container in `compose.yaml` matching `software-arch.mermaid` without RabbitMQ's operational weight.
+**Libraries:** `@nestjs/bullmq`, `bullmq`
+
+### phase-03-videos/TD-02
+
+**Recommendation:** Guarantees full S3 API portability across MinIO (pinned release image in Compose) and production S3/R2, integrates cleanly with Phase 01's `registerAs()` config pattern, and cleanly handles internal-vs-public SigV4 endpoint signing in Docker without third-party NestJS wrapper risk.
+**Libraries:** `@aws-sdk/client-s3`, `@aws-sdk/s3-request-presigner`
+
+### phase-03-videos/TD-03
+
+**Recommendation:** Separates access/CORS/CDN boundaries cleanly between 10GB private videos and thumbnails while directly addressing `docs/project-plan.md`'s storage growth warning via automatic orphaned-part cleanup; provisioning two buckets in a Compose init service adds negligible overhead.
+**Libraries:** —
+
+### phase-03-videos/TD-04
+
+**Recommendation:** Handles 10GB+ files with chunk-level resumability and parallel uploads directly against S3/MinIO, keeps 100% of upload bytes off the NestJS API, and integrates directly with `DRAFT` pre-registration and completion-triggered job enqueuing without adding an extra `tusd` container and webhook bridge.
+**Libraries:** —
+
+### phase-03-videos/TD-05
+
+**Recommendation:** Achieves full process and container isolation (satisfying `software-arch.mermaid` and `INSTRUCTIONS.md`) while keeping one single source of truth for entities, storage, and queue contracts inside `nestjs-project/`.
+**Libraries:** —
+
+### phase-03-videos/TD-06
+
+**Recommendation:** Avoids 10GB ephemeral disk exhaustion and redundant full-file downloads via HTTP Range-seeking, prevents bind-mount binary mismatches, avoids shell injection, and safely parses structured `ffprobe` JSON with explicit process timeouts.
+**Libraries:** —
+
+### phase-03-videos/TD-07
+
+**Recommendation:** Aligns 1:1 with `docs/project-plan.md` and `INSTRUCTIONS.md`, enforces idempotent completion transitions, avoids wasting worker CPU on corrupt files, and leaves Phase 04 publication visibility cleanly orthogonal.
+**Libraries:** —
+
+### phase-03-videos/TD-08
+
+**Recommendation:** Delivers YouTube-style compact, non-enumerable URLs with 66 bits of entropy, DB-enforced conflict safety, and zero extra dependencies or ESM/CJS compatibility risk in NestJS 11 + Jest 30.
+**Libraries:** —
+
+### phase-03-videos/TD-09
+
+**Recommendation:** Delivers reliable, memory-bounded `206 Partial Content` streaming and download with per-request readiness/authorization enforcement (no unrevocable read URLs), clean Phase 05 view-counting hooks, and direct single-origin `supertest` E2E testability; migrating to Option B (presigned storage/CDN redirect) later requires no URL contract change for clients. *(Trade-off note: Option B is an equally strong alternative if zero API media egress and literal `client → storage` streaming from `software-arch.mermaid` are prioritized over per-request API read gating.)*
+**Libraries:** —
 
 ## Inherited Decisions Detail
 
