@@ -1,7 +1,7 @@
 ---
 scope_type: phase
 related_phases: [3]
-status: pending
+status: decided
 date: 2026-12-19
 scope_description: "Backend architecture and infrastructure decisions for Phase 03 (Video Upload and Processing): message queue, S3-compatible object storage client and bucket layout, 10GB resumable multipart upload protocol, isolated video worker, FFmpeg/ffprobe processing, video status lifecycle, unique short URL identifiers, and HTTP Range streaming/download delivery."
 ---
@@ -43,7 +43,8 @@ _Subprojects in scope:_
 
 **Recommendation:** **Option A (BullMQ + Redis)** — Provides official NestJS 11 integration (`@nestjs/bullmq` v12.x), built-in job retry/backoff/`UnrecoverableError` semantics tailored to FFmpeg video processing, and a lightweight dedicated Redis container in `compose.yaml` matching `software-arch.mermaid` without RabbitMQ's operational weight.
 
-**Decision:** _[pending]_
+**Decision:** Option A (BullMQ + Redis)
+**Libraries:** `@nestjs/bullmq`, `bullmq`
 
 ---
 
@@ -74,7 +75,8 @@ _Subprojects in scope:_
 
 **Recommendation:** **Option A (`@aws-sdk/client-s3` + `@aws-sdk/s3-request-presigner` inside a custom `StorageModule`)** — Guarantees full S3 API portability across MinIO (pinned release image in Compose) and production S3/R2, integrates cleanly with Phase 01's `registerAs()` config pattern, and cleanly handles internal-vs-public SigV4 endpoint signing in Docker without third-party NestJS wrapper risk.
 
-**Decision:** _[pending]_
+**Decision:** Option A (AWS SDK v3 in custom StorageModule)
+**Libraries:** `@aws-sdk/client-s3`, `@aws-sdk/s3-request-presigner`
 
 ---
 
@@ -105,7 +107,7 @@ _Subprojects in scope:_
 
 **Recommendation:** **Option A (Dedicated `videos` and `thumbnails` buckets with `<channelId>/<videoId>/...` keys and a 24h abort-incomplete-multipart lifecycle rule)** — Separates access/CORS/CDN boundaries cleanly between 10GB private videos and thumbnails while directly addressing `docs/project-plan.md`'s storage growth warning via automatic orphaned-part cleanup; provisioning two buckets in a Compose init service adds negligible overhead.
 
-**Decision:** _[pending]_
+**Decision:** Option A (Dedicated videos & thumbnails buckets with `<channelId>/<videoId>/...` keys + 24h abort-incomplete-multipart lifecycle rule)
 
 ---
 
@@ -131,7 +133,7 @@ _Subprojects in scope:_
 
 **Recommendation:** **Option A (S3 Multipart Upload via Presigned Part URLs)** — Handles 10GB+ files with chunk-level resumability and parallel uploads directly against S3/MinIO, keeps 100% of upload bytes off the NestJS API, and integrates directly with `DRAFT` pre-registration and completion-triggered job enqueuing without adding an extra `tusd` container and webhook bridge.
 
-**Decision:** _[pending]_
+**Decision:** Option A (S3 Multipart Upload via Presigned Part URLs)
 
 ---
 
@@ -157,7 +159,7 @@ _Subprojects in scope:_
 
 **Recommendation:** **Option A (NestJS Standalone Application via `NestFactory.createApplicationContext` in a dedicated `video-worker` Compose service)** — Achieves full process and container isolation (satisfying `software-arch.mermaid` and `INSTRUCTIONS.md`) while keeping one single source of truth for entities, storage, and queue contracts inside `nestjs-project/`.
 
-**Decision:** _[pending]_
+**Decision:** Option A (NestJS Standalone Application in `nestjs-project/` as dedicated `video-worker` Compose service)
 
 ---
 
@@ -188,7 +190,7 @@ _Subprojects in scope:_
 
 **Recommendation:** **Option A (System `ffmpeg`/`ffprobe` in the worker container invoked via `node:child_process` `execFile` using internal presigned S3 GET URLs)** — Avoids 10GB ephemeral disk exhaustion and redundant full-file downloads via HTTP Range-seeking, prevents bind-mount binary mismatches, avoids shell injection, and safely parses structured `ffprobe` JSON with explicit process timeouts.
 
-**Decision:** _[pending]_
+**Decision:** Option A (System `ffmpeg`/`ffprobe` via `execFile` on internal presigned S3 GET URLs)
 
 ---
 
@@ -219,7 +221,7 @@ _Subprojects in scope:_
 
 **Recommendation:** **Option A (`DRAFT` → `PROCESSING` → `READY` | `FAILED` with BullMQ exponential backoff for transient errors, `UnrecoverableError` for permanent media errors, and persisted `processing_error`)** — Aligns 1:1 with `docs/project-plan.md` and `INSTRUCTIONS.md`, enforces idempotent completion transitions, avoids wasting worker CPU on corrupt files, and leaves Phase 04 publication visibility cleanly orthogonal.
 
-**Decision:** _[pending]_
+**Decision:** Option A (4-state lifecycle `DRAFT` -> `PROCESSING` -> `READY` | `FAILED` with retry classification & persisted `processing_error`)
 
 ---
 
@@ -250,7 +252,7 @@ _Subprojects in scope:_
 
 **Recommendation:** **Option A (Dedicated 11-char Base64URL `short_code` via built-in `node:crypto` + PostgreSQL `UNIQUE` constraint and collision retry)** — Delivers YouTube-style compact, non-enumerable URLs with 66 bits of entropy, DB-enforced conflict safety, and zero extra dependencies or ESM/CJS compatibility risk in NestJS 11 + Jest 30.
 
-**Decision:** _[pending]_
+**Decision:** Option A (Dedicated 11-char Base64URL `short_code` via `node:crypto` + PostgreSQL `UNIQUE` constraint & collision retry)
 
 ---
 
@@ -281,7 +283,7 @@ _Subprojects in scope:_
 
 **Recommendation:** **Option A (API-Proxied HTTP Byte-Range Streaming via S3 `GetObjectCommand` + Readable stream pipe, and API-Proxied Download with `Content-Disposition: attachment`)** — Delivers reliable, memory-bounded `206 Partial Content` streaming and download with per-request readiness/authorization enforcement (no unrevocable read URLs), clean Phase 05 view-counting hooks, and direct single-origin `supertest` E2E testability; migrating to Option B (presigned storage/CDN redirect) later requires no URL contract change for clients. *(Trade-off note: Option B is an equally strong alternative if zero API media egress and literal `client → storage` streaming from `software-arch.mermaid` are prioritized over per-request API read gating.)*
 
-**Decision:** _[pending]_
+**Decision:** Option A (API-proxied HTTP Byte-Range streaming `206 Partial Content` & `Content-Disposition: attachment` download)
 
 ---
 
@@ -289,12 +291,12 @@ _Subprojects in scope:_
 
 | ID | Scope | Decision | Recommendation | Choice |
 |----|-------|----------|---------------|--------|
-| TD-01 | Backend | Message Queue Technology & NestJS Integration | A (BullMQ + Redis via `@nestjs/bullmq` v12.x) | _[pending]_ |
-| TD-02 | Backend | Object Storage Client Library & Dual-Endpoint Configuration | A (`@aws-sdk/client-s3` + `@aws-sdk/s3-request-presigner` in `StorageModule`) | _[pending]_ |
-| TD-03 | Backend | Object Storage Bucket & Key Organization | A (Dedicated `videos` & `thumbnails` buckets + `<channelId>/<videoId>/...` + 24h abort lifecycle) | _[pending]_ |
-| TD-04 | Cross-layer | Large Video Upload Strategy (Up to 10GB, Non-Blocking & Resumable) | A (S3 Multipart Upload via Presigned Part URLs) | _[pending]_ |
-| TD-05 | Backend | Video Processing Worker Architecture & Deployment | A (NestJS Standalone App `src/worker.ts` in dedicated `video-worker` Compose service) | _[pending]_ |
-| TD-06 | Backend | Video Metadata Extraction & Thumbnail Generation Strategy (FFmpeg/ffprobe) | A (System `ffmpeg`/`ffprobe` via `node:child_process` `execFile` on internal presigned GET URLs) | _[pending]_ |
-| TD-07 | Cross-layer | Video Status Lifecycle & Processing Failure Handling | A (4-State `DRAFT → PROCESSING → READY \| FAILED` + BullMQ retries + `UnrecoverableError` + `processing_error`) | _[pending]_ |
-| TD-08 | Backend | Unique Short Video URL Identifier Strategy | A (11-char Base64URL `short_code` via `node:crypto` + PostgreSQL `UNIQUE` & collision retry) | _[pending]_ |
-| TD-09 | Cross-layer | Video Streaming Playback & Download Delivery Strategy | A (API-Proxied HTTP Range `206 Partial Content` & `Content-Disposition: attachment` via S3 streams) | _[pending]_ |
+| TD-01 | Backend | Message Queue Technology & NestJS Integration | A (BullMQ + Redis via `@nestjs/bullmq` v12.x) | Option A (BullMQ + Redis) |
+| TD-02 | Backend | Object Storage Client Library & Dual-Endpoint Configuration | A (`@aws-sdk/client-s3` + `@aws-sdk/s3-request-presigner` in `StorageModule`) | Option A (AWS SDK v3 in custom `StorageModule`) |
+| TD-03 | Backend | Object Storage Bucket & Key Organization | A (Dedicated `videos` & `thumbnails` buckets + `<channelId>/<videoId>/...` + 24h abort lifecycle) | Option A (Dedicated `videos` & `thumbnails` buckets) |
+| TD-04 | Cross-layer | Large Video Upload Strategy (Up to 10GB, Non-Blocking & Resumable) | A (S3 Multipart Upload via Presigned Part URLs) | Option A (S3 Multipart Upload via Presigned Part URLs) |
+| TD-05 | Backend | Video Processing Worker Architecture & Deployment | A (NestJS Standalone App `src/worker.ts` in dedicated `video-worker` Compose service) | Option A (NestJS Standalone App in `video-worker` service) |
+| TD-06 | Backend | Video Metadata Extraction & Thumbnail Generation Strategy (FFmpeg/ffprobe) | A (System `ffmpeg`/`ffprobe` via `node:child_process` `execFile` on internal presigned GET URLs) | Option A (System `ffmpeg`/`ffprobe` via `execFile` on presigned GET URLs) |
+| TD-07 | Cross-layer | Video Status Lifecycle & Processing Failure Handling | A (4-State `DRAFT → PROCESSING → READY \| FAILED` + BullMQ retries + `UnrecoverableError` + `processing_error`) | Option A (4-State `DRAFT -> PROCESSING -> READY \| FAILED`) |
+| TD-08 | Backend | Unique Short Video URL Identifier Strategy | A (11-char Base64URL `short_code` via `node:crypto` + PostgreSQL `UNIQUE` & collision retry) | Option A (11-char Base64URL `short_code` via `node:crypto`) |
+| TD-09 | Cross-layer | Video Streaming Playback & Download Delivery Strategy | A (API-Proxied HTTP Range `206 Partial Content` & `Content-Disposition: attachment` via S3 streams) | Option A (API-Proxied HTTP Byte-Range `206` & attachment download) |
