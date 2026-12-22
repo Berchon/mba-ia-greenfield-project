@@ -108,11 +108,11 @@ If the documentation returned does not match the installed version, flag the dis
 
 ## Language Policy
 
-All repository artifacts MUST be written in **English**:
-
-- Instructions, technical decisions, planning artifacts (`context.md`, `validation.md`, `library-refs.md`, `phase-NN-<slug>.md`, `progress.md`), and governance docs
-- Source code, identifiers, types, comments, log messages, error messages, and tests
-- Git branch names and Conventional Commit messages
+- **Chat conversations:** All discussions, explanations, questions, and replies in chat MUST be written in **Brazilian Portuguese (pt-BR)**.
+- **Repository artifacts:** All repository artifacts MUST be written in **English**:
+  - Instructions, technical decisions, planning artifacts (`context.md`, `validation.md`, `library-refs.md`, `phase-NN-<slug>.md`, `progress.md`), and governance docs
+  - Source code, identifiers, types, comments, log messages, error messages, and tests
+  - Git branch names and Conventional Commit messages
 
 Exception: `INSTRUCTIONS.md` is preserved verbatim in Portuguese as the official challenge statement.
 
