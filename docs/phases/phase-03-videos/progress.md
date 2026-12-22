@@ -1,7 +1,7 @@
 # phase-03-videos — Progress
 
 **Status:** in_progress
-**SIs:** 1/7 completed
+**SIs:** 2/7 completed
 
 ### SI-03.1 — Set Up Infrastructure, Environment Config, and Dependencies
 - **Status:** completed
@@ -13,9 +13,12 @@
   - **Public endpoint fallback:** `STORAGE_PUBLIC_ENDPOINT` is optional in `env.validation.ts` and falls back to `STORAGE_INTERNAL_ENDPOINT` inside `storage.config.ts` (matching the spec's effective behavior and covered by `env.validation.integration-spec.ts`).
 
 ### SI-03.2 — Implement StorageModule with Dual-Endpoint S3/MinIO Client
-- **Status:** pending
-- **Tests:** pending
-- **Observations:** none
+- **Status:** completed
+- **Tests:** `storage.module.spec.ts`, `storage.service.spec.ts`, `storage.service.integration-spec.ts` passing (3/3 suites, 19/19 tests; full suite: 26/26 suites, 168/168 tests; e2e: 3/3 suites, 52/52 tests; `tsc --noEmit` & `lint` exit 0)
+- **Observations:**
+  - **Reviewer minor note (`getObjectStream` error type):** `StorageService.getObjectStream` throws a plain `Error` if `response.Body` is not a Node.js `Readable`. Kept as-is intentionally so the infrastructure `StorageModule` stays decoupled from domain exceptions; `VideosService` will map errors to `DomainException` in `SI-03.7`.
+  - **Reviewer minor note (`storage.config.ts` non-null assertions):** `STORAGE_ACCESS_KEY!` and `STORAGE_SECRET_KEY!` rely on `env.validation.ts` Joi `.required()` checks from `SI-03.1`. Left untouched (out of scope for `SI-03.2`).
+  - **Reviewer minor note (`storage.service.integration-spec.ts` cleanup):** Keys are pushed to `createdObjects` before uploading and deleted in `afterAll` with `.catch(() => undefined)` intentionally so partially created objects are still cleaned up without masking test failures; the Range stream destroy check (`streamToDestroy.body.destroy()`) is verified in the integration spec.
 
 ### SI-03.3 — Implement QueueModule and Video Processing Queue Contract
 - **Status:** pending
