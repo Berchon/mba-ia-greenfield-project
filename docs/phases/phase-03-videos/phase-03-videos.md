@@ -146,7 +146,7 @@ Implement StreamTube's video storage, background processing queue, non-blocking 
 ### SI-03.5 — Implement Multipart Video Upload Lifecycle and Owner Status Endpoints
 
 **Route:** POST /videos/uploads/init, POST /videos/:id/uploads/parts, GET /videos/:id/uploads/parts, POST /videos/:id/uploads/complete, POST /videos/:id/uploads/abort, GET /videos/:id/status
-**Test Specs:** _pending /plan-test-specs_
+**Test Specs:** see `nestjs-project/specs/videos-uploads.plan.md`
 **Authorization:** Authenticated (owner-scoped via channel ownership)
 
 **Description:** Expose non-blocking S3/MinIO multipart upload orchestration (initiate with `DRAFT` pre-registration and unique `short_code`, presign part URLs, list uploaded parts for chunk-level resumability, atomic completion with BullMQ enqueue, and abort) plus owner status polling in `VideosModule`.
@@ -220,7 +220,7 @@ _Controller and DTO HTTP E2E scenarios are authored externally via `/plan-test-s
 ### SI-03.7 — Implement Video Metadata, Byte-Range Streaming, Download, and Thumbnail Endpoints
 
 **Route:** GET /videos/:shortCode, GET /videos/:shortCode/stream, GET /videos/:shortCode/download, GET /videos/:shortCode/thumbnail
-**Test Specs:** _pending /plan-test-specs_
+**Test Specs:** see `nestjs-project/specs/videos-playback.plan.md`
 **Authorization:** Public (`READY` videos only; `409 VIDEO_NOT_READY` otherwise, per `AMB-1`)
 
 **Description:** Expose public playback and delivery endpoints by unique `short_code` with RFC 9110 HTTP Byte-Range streaming (`206 Partial Content`), attachment download, thumbnail delivery, socket-safe stream cleanup, and updated OpenAPI specification export.
