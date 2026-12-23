@@ -77,7 +77,10 @@ const CLIENT_S3_COMPLETION_ERROR_CODES = new Set([
   'InvalidDigest',
   'MissingContentLength',
 ]);
-const NON_CLIENT_S3_COMPLETION_ERROR_CODES = new Set(['NoSuchBucket']);
+const NON_CLIENT_S3_COMPLETION_ERROR_CODES = new Set([
+  'NoSuchBucket',
+  'RequestTimeout',
+]);
 const NON_CLIENT_S3_COMPLETION_STATUS_CODES = new Set([401, 403, 408, 429]);
 
 interface PgDriverError {

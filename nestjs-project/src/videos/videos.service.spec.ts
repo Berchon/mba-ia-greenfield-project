@@ -686,6 +686,13 @@ describe('VideosService', () => {
         }),
       ],
       [
+        '400 AWS S3 RequestTimeout error code',
+        Object.assign(new Error('RequestTimeout'), {
+          Code: 'RequestTimeout',
+          $metadata: { httpStatusCode: 400 },
+        }),
+      ],
+      [
         '429 rate-limited throttling error',
         Object.assign(new Error('TooManyRequests'), {
           name: 'TooManyRequests',
