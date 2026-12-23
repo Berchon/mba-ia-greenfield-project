@@ -6,6 +6,7 @@ import { AppService } from './app.service';
 import { AuthModule } from './auth/auth.module';
 import { QueueModule } from './queue/queue.module';
 import { StorageModule } from './storage/storage.module';
+import { Video } from './videos/entities/video.entity';
 import appConfig from './config/app.config';
 import authConfig from './config/auth.config';
 import databaseConfig from './config/database.config';
@@ -41,6 +42,7 @@ import { envValidationSchema } from './config/env.validation';
         username: dbConfig.username,
         password: dbConfig.password,
         database: dbConfig.name,
+        entities: [Video],
         autoLoadEntities: true,
         synchronize: false,
       }),

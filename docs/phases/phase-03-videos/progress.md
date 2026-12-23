@@ -1,7 +1,7 @@
 # phase-03-videos — Progress
 
 **Status:** in_progress
-**SIs:** 3/7 completed
+**SIs:** 4/7 completed
 
 ### SI-03.1 — Set Up Infrastructure, Environment Config, and Dependencies
 - **Status:** completed
@@ -30,9 +30,13 @@
   - **Production Redis note:** Added a `## Message Queue (Redis / BullMQ)` reminder to `docs/deployment-notes.md` for production auth, TLS, and `db` index configuration (local `QueueModule` remains minimal with `REDIS_HOST` and `REDIS_PORT`).
 
 ### SI-03.4 — Create Video Entity, Status Enum, Short Code Utility, and TypeORM Migration
-- **Status:** pending
-- **Tests:** pending
-- **Observations:** none
+- **Status:** completed
+- **Tests:** `short-code.util.spec.ts`, `video.entity.integration-spec.ts`, `channels.service.integration-spec.ts`, `migrations.integration-spec.ts` passing (4/4 suites, 14/14 tests; full suite: 31/31 suites, 180/180 tests; e2e: 3/3 suites, 52/52 tests; `tsc --noEmit` & `lint` exit 0)
+- **Observations:**
+  - **Temporary `AppModule` entity registration:** Added `entities: [Video]` alongside `autoLoadEntities: true` in `nestjs-project/src/app.module.ts` so `AppModule` and `auth.e2e-spec.ts` boot with `Channel`'s `@OneToMany(() => Video, ...)` relation before `VideosModule` exists. Remove `entities: [Video]` in `SI-03.5` when `VideosModule` registers `TypeOrmModule.forFeature([Video])`.
+  - **Test `ALL_ENTITIES` propagation:** Added `Video` to the `ALL_ENTITIES` array in 10 existing test files that include `Channel` (required by TypeORM for the inverse `@OneToMany` metadata) and added `DELETE FROM "videos"` before `DELETE FROM "channels"` in `cleanAllTables()`.
+  - **Reviewer minor note (`bigint` transformer range):** `bigintNumberTransformer.to` in `video.entity.ts` passes values through without range validation; input bounds (`1`..`10737418240`) will be enforced by the `SI-03.5` DTO.
+  - **Independent reviewer verdict:** `APPROVED` (`claude-sonnet-5-5-medium`, 0 `BLOCKING`, 0 `MAJOR`, 2 `MINOR`).
 
 ### SI-03.5 — Implement Multipart Video Upload Lifecycle and Owner Status Endpoints
 - **Status:** pending
