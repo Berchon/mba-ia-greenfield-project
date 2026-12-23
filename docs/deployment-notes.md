@@ -34,9 +34,9 @@ Living operational notes for differences between local Docker Compose developmen
 
 ## API & Video Worker Runtime
 
-- **Express JSON body limit for large multipart completions (Phase 03 / `SI-03.5`, `TD-04`):**
-  - Express's default `100 KB` JSON body limit fits 10 GiB uploads at the default 10 MiB part size (`STORAGE_PART_SIZE_BYTES=10485760`, 1,024 parts), but rejects `POST /videos/:id/uploads/complete` payloads above ~1,550 parts (e.g., 2,048 parts at the 5 MiB S3 minimum).
-  - **Production action:** keep `STORAGE_PART_SIZE_BYTES >= 10485760` (10 MiB) or explicitly raise Express's JSON body limit in `nestjs-project/src/main.ts` if clients need smaller part sizes for 10 GiB uploads.
+- **Reverse-proxy JSON body limit for large multipart completions (Phase 03 / `SI-03.5`, `TD-04`):**
+  - `nestjs-project/src/main.ts` raises the Express JSON body parser limit to `1mb` (`app.useBodyParser('json', { limit: '1mb' })`) so `POST /videos/:id/uploads/complete` accepts payloads up to `MAX_MULTIPART_PARTS = 10_000` parts (~650 KB), including 10 GiB uploads at the 5 MiB S3 minimum part size (`2,048` parts).
+  - **Production action:** ensure any upstream reverse proxy / load balancer / WAF (Nginx, ALB, Cloudflare, etc.) permits at least `1 MB` JSON request bodies on `POST /videos/:id/uploads/complete`.
 
 - **Standalone `video-worker` deployment & graceful shutdown (Phase 03 / `SI-03.6`, `TD-05`, `TD-06`):**
   - Local Docker Compose runs `video-worker` from `Dockerfile.dev` (which installs `ffmpeg` and `ffprobe`) with `init: true` and `stop_grace_period: 35s` (above `FFMPEG_TIMEOUT_MS=30000`).
