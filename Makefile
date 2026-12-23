@@ -9,7 +9,8 @@ MAILPIT_URL  := http://localhost:8025
 MINIO_UI_URL := http://localhost:9001
 
 .PHONY: help env install infra up up-backend up-frontend down restart status \
-	migrate seed logs-api logs-worker logs-web test test-backend test-frontend
+	migrate seed logs-api logs-worker logs-web test test-backend test-frontend \
+	flows flow-auth flow-reset flow-video-happy flow-video-errors
 
 help: ## Show available targets
 	@echo "StreamTube — Development Commands"
@@ -168,3 +169,18 @@ test-frontend: ## Run frontend Vitest suite + type-check + lint
 	@$(FRONTEND_COMPOSE) exec -T next-frontend npm run lint
 
 test: test-backend test-frontend ## Run backend and frontend verification suites
+
+flow-auth: ## Run manual API flow 01 (auth lifecycle: happy + unhappy)
+	@node scripts/manual-flows/01-auth-lifecycle.ts
+
+flow-reset: ## Run manual API flow 02 (password reset: happy + unhappy)
+	@node scripts/manual-flows/02-password-reset.ts
+
+flow-video-happy: ## Run manual API flow 03 (video upload, worker & playback)
+	@node scripts/manual-flows/03-video-upload-and-playback.ts
+
+flow-video-errors: ## Run manual API flow 04 (video validation, abort & worker failure)
+	@node scripts/manual-flows/04-video-failures-and-abort.ts
+
+flows: ## Run all manual API flows sequentially with rate-limit cooldown
+	@node scripts/manual-flows/run-all.ts
