@@ -11,6 +11,8 @@ import { StorageModule } from '../storage/storage.module';
 import { User } from '../users/entities/user.entity';
 import { Video } from '../videos/entities/video.entity';
 import { FfmpegService } from './ffmpeg.service';
+import { VideoMaintenanceProcessor } from './video-maintenance.processor';
+import { VideoMaintenanceScheduler } from './video-maintenance.scheduler';
 import { VideoProcessingProcessor } from './video-processing.processor';
 import { WorkerHeartbeatService } from './worker-heartbeat.service';
 
@@ -41,6 +43,12 @@ import { WorkerHeartbeatService } from './worker-heartbeat.service';
     StorageModule,
     QueueModule,
   ],
-  providers: [FfmpegService, VideoProcessingProcessor, WorkerHeartbeatService],
+  providers: [
+    FfmpegService,
+    VideoProcessingProcessor,
+    VideoMaintenanceProcessor,
+    VideoMaintenanceScheduler,
+    WorkerHeartbeatService,
+  ],
 })
 export class WorkerModule {}

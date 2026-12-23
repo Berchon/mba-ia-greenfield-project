@@ -1,7 +1,7 @@
 # task-phase-03-hardening — Progress
 
 **Status:** in_progress
-**SIs:** 2/9 completed
+**SIs:** 3/9 completed
 
 ### SI-1 — Harden `video-worker` bootstrap entrypoint, container healthcheck, and core infra defaults
 - **Status:** completed
@@ -22,9 +22,12 @@
   - Independent review executed with `gemini-4-neon-high` (`APPROVED` on Round 2 after running the full unit+integration suite and applying two defensive minor fixes: `MINIO_HOST_OVERRIDE` trim fallback and `set -ef` in `minio-init`).
 
 ### SI-3 — Register `video-maintenance` queue, reconciliation config, and BullMQ v6 job scheduler
-- **Status:** pending
-- **Tests:** pending
-- **Observations:** none
+- **Status:** completed
+- **Tests:** 26 passing (SI-3: 7 suites — `queue.config.spec.ts`, `env.validation.integration-spec.ts`, `queue.module.spec.ts`, `video-maintenance.scheduler.spec.ts`, `video-maintenance.processor.spec.ts`, `video-maintenance.integration-spec.ts`, `worker.module.integration-spec.ts`); full suite: 45/45 suites (340 tests) unit+integration, 5/5 suites (67 tests) e2e, `tsc --noEmit` exit 0, `lint` exit 0
+- **Observations:**
+  - `VideoMaintenanceProcessor` exposes `protected async handleReconcileVideos(job)` as a temporary hook for `SI-4`, when `VideoReconcilerService.reconcile()` will be wired in.
+  - `RECONCILE_ENABLED` follows the repository's `SWAGGER_ENABLED` Joi convention (`Joi.string().valid('true', 'false').default('true')`), parsed via `process.env.RECONCILE_ENABLED !== 'false'` in `queueConfig`; `RECONCILE_INTERVAL_MS` defaults to `300000`.
+  - Independent review executed with `gemini-4-neon-high` (`APPROVED` on Round 1, `Findings: None`).
 
 ### SI-4 — Implement `VideoReconcilerService` with advisory lock, abandoned `DRAFT` cleanup, and stuck-`PROCESSING` recovery
 - **Status:** pending

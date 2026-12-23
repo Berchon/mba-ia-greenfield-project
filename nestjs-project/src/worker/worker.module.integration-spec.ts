@@ -6,11 +6,15 @@ import { randomUUID } from 'node:crypto';
 import { DataSource } from 'typeorm';
 import {
   type ProcessVideoJobData,
+  type ReconcileVideosJobData,
+  VIDEO_MAINTENANCE_QUEUE,
   VIDEO_PROCESSING_QUEUE,
 } from '../queue/queue.constants';
 import { VideoQueueService } from '../queue/video-queue.service';
 import { StorageService } from '../storage/storage.service';
 import { FfmpegService } from './ffmpeg.service';
+import { VideoMaintenanceProcessor } from './video-maintenance.processor';
+import { VideoMaintenanceScheduler } from './video-maintenance.scheduler';
 import { VideoProcessingProcessor } from './video-processing.processor';
 import { WorkerHeartbeatService } from './worker-heartbeat.service';
 import { WorkerModule } from './worker.module';
@@ -29,13 +33,24 @@ describe('WorkerModule', () => {
       const processor = moduleRef.get(VideoProcessingProcessor, {
         strict: false,
       });
+      const maintenanceProcessor = moduleRef.get(VideoMaintenanceProcessor, {
+        strict: false,
+      });
       const queue = moduleRef.get<Queue<ProcessVideoJobData>>(
         getQueueToken(VIDEO_PROCESSING_QUEUE),
         { strict: false },
       );
+      const maintenanceQueue = moduleRef.get<Queue<ReconcileVideosJobData>>(
+        getQueueToken(VIDEO_MAINTENANCE_QUEUE),
+        { strict: false },
+      );
 
       await processor?.worker?.close().catch(() => undefined);
+      await maintenanceProcessor?.worker?.close().catch(() => undefined);
       await queue?.obliterate({ force: true }).catch(() => undefined);
+      await maintenanceQueue
+        ?.obliterate({ force: true })
+        .catch(() => undefined);
       await moduleRef.close();
       moduleRef = undefined;
     }
@@ -57,6 +72,12 @@ describe('WorkerModule', () => {
     expect(moduleRef.get(FfmpegService)).toBeInstanceOf(FfmpegService);
     expect(moduleRef.get(VideoProcessingProcessor)).toBeInstanceOf(
       VideoProcessingProcessor,
+    );
+    expect(moduleRef.get(VideoMaintenanceProcessor)).toBeInstanceOf(
+      VideoMaintenanceProcessor,
+    );
+    expect(moduleRef.get(VideoMaintenanceScheduler)).toBeInstanceOf(
+      VideoMaintenanceScheduler,
     );
     expect(moduleRef.get(WorkerHeartbeatService)).toBeInstanceOf(
       WorkerHeartbeatService,
