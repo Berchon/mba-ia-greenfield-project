@@ -1,7 +1,7 @@
 # phase-03-videos — Progress
 
 **Status:** in_progress
-**SIs:** 4/7 completed
+**SIs:** 5/7 completed
 
 ### SI-03.1 — Set Up Infrastructure, Environment Config, and Dependencies
 - **Status:** completed
@@ -39,9 +39,19 @@
   - **Independent reviewer verdict:** `APPROVED` (`claude-sonnet-5-5-medium`, 0 `BLOCKING`, 0 `MAJOR`, 2 `MINOR`).
 
 ### SI-03.5 — Implement Multipart Video Upload Lifecycle and Owner Status Endpoints
-- **Status:** pending
-- **Tests:** pending
-- **Observations:** none
+- **Status:** completed
+- **Tests:** `videos.module.spec.ts`, `videos.service.spec.ts`, `videos.service.integration-spec.ts`, `storage.service.spec.ts`, `storage.service.integration-spec.ts` passing (5/5 suites, 64/64 tests; full suite: 34/34 suites, 226/226 tests; e2e: 3/3 suites, 52/52 tests; `tsc --noEmit` & `lint` exit 0)
+- **Observations:**
+  - **Removed temporary `AppModule` entity registration:** Dropped `entities: [Video]` from `nestjs-project/src/app.module.ts` now that `VideosModule` registers `TypeOrmModule.forFeature([Video])` with `autoLoadEntities: true`.
+  - **Cross-SI `StorageModule` checksum fix:** Added `requestChecksumCalculation: 'WHEN_REQUIRED'` to `createS3Client` in `nestjs-project/src/storage/storage.module.ts` (confirmed via Context7 for AWS SDK v3 `3.1196.0`) so presigned `UploadPartCommand` URLs omit empty-body `x-amz-checksum-crc32` / `x-amz-sdk-checksum-algorithm` params that real AWS S3 rejects with `BadDigest`. Verified in both `storage.service.integration-spec.ts` and `videos.service.integration-spec.ts`.
+  - **Throttling overrides:** Global `ThrottlerGuard` (`10 req/min` in `auth.module.ts`) would break 10 GiB uploads (~1,024 parts). Added `@Throttle` overrides on `presignUploadPart` (`1200/min`), `listUploadParts` (`120/min`), and `getVideoStatus` (`120/min`). `initiateUpload`, `completeUpload`, and `abortUpload` remain on the global `10/min` per-IP limit (monitor for users behind shared NAT).
+  - **Resilience & concurrency hardening:** Re-enqueues `process-video` on `PROCESSING` replay (deduplicated by `jobId: video.id`) to prevent stuck `PROCESSING` rows after transient Redis failures; classifies S3 completion errors so only 4xx client rejections (excluding `401`/`403`) return `400 UPLOAD_COMPLETION_FAILED` while 5xx/auth/network/`headObject` failures log and rethrow; falls back to `headObject` on `NoSuchUpload` during `completeUpload`; in `abortUpload`, executes conditional `DELETE ... WHERE status = 'DRAFT'` *before* best-effort `deleteObject` on `NoSuchUpload` so a losing abort never deletes a winning `completeUpload`'s live object; replaced silent `.catch(() => undefined)` swallows with `try/catch` + `logger.warn`; rejects control characters (including NUL and CR/LF) in `fileName`.
+  - **Deferred notes for `SI-03.7` / backlog:**
+    - `openapi:export` runs under `ts-node` without the Swagger CLI plugin and `src/metadata.ts` is an empty stub (pre-existing repo issue already affecting `RegisterDto`); address before/during `SI-03.7` OpenAPI regeneration so request DTO schemas are emitted properly.
+    - Extract `sanitizeBaseFileName` / `deriveVideoExtension` / `deriveTitleFromFileName` from `videos.service.ts` into a shared util when `SI-03.7` needs `Content-Disposition` sanitization (also apply RFC 6266 encoding).
+    - Express default `100 KB` JSON body limit rejects `completeUpload` payloads above ~1,550 parts (e.g., 10 GiB at 5 MiB part size = 2,048 parts); consider raising limit or documenting minimum part size.
+    - Optional hardening: sum `listParts` sizes prior to `completeMultipartUpload`; exclude `408`/`429`/`NoSuchBucket` from `isClientS3CompletionError`; assert `delete`-before-`deleteObject` call order in `abortUpload` unit test; reconcile `TD-07` prose ("abort/re-upload `FAILED`") with the `DRAFT`-only `abortUpload` contract; consider a janitor for stale `DRAFT` rows whose 24h multipart upload expired.
+  - **Independent reviewer verdicts:** Initial review (`claude-sonnet-5-5-high`) returned `APPROVED` (`0 BLOCKING / 0 MAJOR / 0 MINOR`) after resolving `MAJOR-1` + `MINOR-1/2/4/5`. Deep-context re-audit (`claude-sonnet-5-5-high`, full docs + `SI-03.1`–`SI-03.7`) returned `CHANGES_REQUESTED` (`0 BLOCKING / 4 MAJOR / 9 MINOR`), all `MAJOR`s (`M1`–`M4`) and `MINOR-1/2/3/7` resolved (plus abort-vs-complete delete race caught before Round 2), final Round 2 verdict: `APPROVED` (`0 BLOCKING / 0 MAJOR / 3 MINOR` non-blocking notes listed above).
 
 ### SI-03.6 — Implement Standalone Video Processing Worker with FFprobe and FFmpeg
 - **Status:** pending

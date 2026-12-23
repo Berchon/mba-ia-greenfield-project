@@ -76,7 +76,12 @@ describe('StorageService (integration — MinIO)', () => {
         process.env.STORAGE_INTERNAL_ENDPOINT ||
         'http://minio:9000',
     ).origin;
-    expect(new URL(part1Presign.url).origin).toBe(expectedPublicOrigin);
+    const part1Url = new URL(part1Presign.url);
+    expect(part1Url.origin).toBe(expectedPublicOrigin);
+    expect(part1Url.searchParams.has('x-amz-checksum-crc32')).toBe(false);
+    expect(part1Url.searchParams.has('x-amz-sdk-checksum-algorithm')).toBe(
+      false,
+    );
 
     const put1 = await fetch(part1Presign.url, {
       method: 'PUT',

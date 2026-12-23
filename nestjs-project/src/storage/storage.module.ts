@@ -14,6 +14,7 @@ function createS3Client(
     endpoint,
     region: config.region,
     forcePathStyle: true,
+    requestChecksumCalculation: 'WHEN_REQUIRED',
     credentials: {
       accessKeyId: config.accessKey,
       secretAccessKey: config.secretKey,
