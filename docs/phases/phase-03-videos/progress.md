@@ -71,3 +71,18 @@
   - **E2E sequential execution:** Added `--runInBand` to `test:e2e` in `nestjs-project/package.json` (matching `nestjs-project/CLAUDE.md`) so `auth.e2e-spec.ts` and `videos-playback.e2e-spec.ts` do not run `cleanAllTables` concurrently against the shared PostgreSQL instance.
   - **OpenAPI export parity:** Added explicit `@ApiProperty` / `@ApiPropertyOptional` decorators (reusing `videos.constants.ts` bounds) on `InitiateUploadDto`, `PresignPartDto`, and `CompleteUploadDto` so `npm run openapi:export` under `ts-node` emits populated Phase 03 schemas in `nestjs-project/openapi.json`; `openapi-export.integration-spec.ts` now asserts all 10 `/videos/*` endpoints, populated schemas, and exact parity with the committed `openapi.json`.
   - **Independent reviewer verdicts (`Gemini Neon (High)`, read-only):** Round 1 returned `CHANGES_REQUESTED` (`0 BLOCKING / 1 MAJOR / 3 MINOR`) identifying stale media/cache headers on pre-header stream errors (`MAJOR-1`) and pure non-Latin filename fallback coverage (`MINOR-2`). Both resolved (`stream-response.util.ts` + `stream-response.util.spec.ts` + non-Latin unit test); Round 2 returned `APPROVED` (`0 BLOCKING / 0 MAJOR / 2 MINOR` non-blocking notes: pragmatic `@ApiProperty` until CLI metadata is wired into `openapi:export`, and nullable `durationSeconds`/`width`/`height` matching the TypeORM entity under `strictNullChecks`).
+
+### Stage 4 — Closing
+- **Status:** completed (pending final independent review and human merge approval)
+- **Documentation & Governance:**
+  - Updated root `CLAUDE.md` and `nestjs-project/CLAUDE.md` to document implemented Phase 03 modules (`storage`, `queue`, `videos`, `worker`), all 10 `/videos/*` endpoints, environment variables, Docker Compose services (`redis`, `minio`, `minio-init`, `video-worker`), and Jest ESM / `BULLMQ_PREFIX` isolation notes (`AGENTS.md` and `GEMINI.md` symlinks verified intact across root, `nestjs-project/`, and `next-frontend/`).
+  - Updated `docs/deployment-notes.md` with browser-facing `STORAGE_PUBLIC_ENDPOINT` & bucket CORS policy, Redis `noeviction`/persistence, Express JSON body limit for large multipart completions, standalone `video-worker` deployment/graceful shutdown, and stale `DRAFT` row cleanup guidance.
+  - Verified Antigravity sync: `python3 .agents/scripts/sync-from-claude.py --check` exited `0` (`IN SYNC: 17 rules and 6 pipeline agents match .claude/.`).
+- **Docker & Definition of Done (inside `nestjs-api` container):**
+  - `docker compose -f nestjs-project/compose.yaml ps -a`: `db`, `redis`, `minio`, `mailpit` Up (`healthy`); `minio-init` Exited (`0`); `nestjs-api` and `video-worker` Up (worker bound to `"video-processing"` with concurrency `2`).
+  - Readiness probes: `pg_isready` (`accepting connections`), `redis-cli ping` (`PONG`), `mc ready local` (`The cluster 'local' is ready`).
+  - `npm test -- --runInBand`: 40/40 suites passed, 314/314 tests passed.
+  - `npm run test:e2e`: 4/4 suites passed, 59/59 tests passed.
+  - `npx tsc --noEmit`: exit `0`.
+  - `npm run lint`: exit `0`.
+- **Acceptance Checklist Audit:** All items in `.agents/workflow/ACCEPTANCE_CHECKLIST.md` Part A (Universal Phase Criteria & Disqualification Checks) and Part B (Phase 03 `INSTRUCTIONS.md` Criteria & Disqualification Checks) verified passing against repository artifacts, code, Compose services, and Git Flow (`main` untouched at `8459b2f`).

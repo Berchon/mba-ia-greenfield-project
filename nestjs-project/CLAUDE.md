@@ -13,27 +13,37 @@ docker compose ps   # all services must show status "running"
 Then verify each infrastructure service is actually ready to accept connections — not just running:
 
 - **PostgreSQL:** `docker compose exec db pg_isready -U streamtube` — expect `accepting connections`
+- **Redis:** `docker compose exec redis redis-cli ping` — expect `PONG`
+- **MinIO:** `docker compose exec minio mc ready local` — expect exit code `0` (`minio-init` exits `0` after creating `videos` and `thumbnails` buckets and verifying `stale_uploads_expiry=24h`)
 
-Only start the NestJS dev server (`npm run start:dev`) when the user **explicitly** asks to run the application — never as part of "start the environment".
+Note: `video-worker` starts automatically via `docker compose up -d` as a standalone NestJS BullMQ consumer (no HTTP port bound), while `nestjs-api` stays idle (`tail -f /dev/null`) until the dev server is started explicitly. Only start the NestJS dev server (`npm run start:dev`) when the user **explicitly** asks to run the application — never as part of "start the environment".
 
 ## Development Environment
 
 This project runs inside Docker. Always use the container for development:
 
 ```bash
-# Start containers
+# Start containers (infrastructure + video-worker + idle nestjs-api shell)
 docker compose up -d
 
 # Install dependencies (first time only)
 docker compose exec nestjs-api npm install
 
+# Run database migrations
+docker compose exec nestjs-api npm run migration:run
+
 # Run the dev server (watch mode)
 docker compose exec nestjs-api npm run start:dev
 ```
 
-Services:
-- `nestjs-api` — NestJS API, port `3000`
+Services (`nestjs-project/compose.yaml`):
+- `nestjs-api` — NestJS API container (`Dockerfile.dev` with `node:25.6.0-slim` + `ffmpeg`/`ffprobe`), port `3000`
+- `video-worker` — Standalone NestJS BullMQ worker (`src/worker.ts`, `init: true`, `stop_grace_period: 35s`), no exposed port
 - `db` — PostgreSQL 17, port `5432`, database `streamtube`, user/password `streamtube`
+- `redis` — Redis 7 Alpine (`--appendonly yes`), port `6379`
+- `minio` — S3-compatible object storage (pinned `ghcr.io/coollabsio/minio` digest, `MINIO_API_STALE_UPLOADS_EXPIRY=24h`), API port `9000`, console port `9001`
+- `minio-init` — One-shot init container creating `videos` and `thumbnails` buckets and verifying 24h stale upload expiry
+- `mailpit` — Local SMTP server and web UI, SMTP port `1025`, web UI port `8025`
 
 All verification and teardown commands run on the **host machine**:
 
@@ -41,11 +51,14 @@ All verification and teardown commands run on the **host machine**:
 # Verify NestJS is running (expect 200 + "Hello World!")
 curl http://localhost:3000
 
-# Verify PostgreSQL is ready (runs inside the db container)
+# Verify infrastructure readiness
 docker compose exec db pg_isready -U streamtube
+docker compose exec redis redis-cli ping
+docker compose exec minio mc ready local
 
 # Check container logs
 docker compose logs nestjs-api
+docker compose logs video-worker
 docker compose logs db
 
 # Tear down the entire environment
@@ -61,12 +74,19 @@ docker compose down
 ```bash
 npm run start:dev                        # Dev server with hot-reload
 npm run build                            # Compile to dist/
-npm run start:prod                       # Run compiled build
+npm run start:prod                       # Run compiled API build
+npm run start:worker:dev                 # Run standalone video worker via ts-node
+npm run start:worker                     # Run compiled video worker (node dist/worker)
 
-npm test                                 # Unit tests
-npm run test:watch                       # Unit tests in watch mode
+npm run migration:run                    # Run pending TypeORM migrations
+npm run migration:revert                 # Revert last TypeORM migration
+npm run openapi:export                   # Export OpenAPI specification to openapi.json
+
+npm test                                 # Unit + integration tests (use -- --runInBand for full run)
+npm run test:watch                       # Tests in watch mode
 npm run test:cov                         # Coverage report
-npm run test:e2e                         # End-to-end tests (always with --runInBand)
+npm run test:integration                 # Integration tests only (--runInBand)
+npm run test:e2e                         # End-to-end tests (configured with --runInBand)
 
 npx tsc --noEmit                         # Type-check (required before declaring a task done)
 npm run lint                             # ESLint with auto-fix
@@ -78,7 +98,10 @@ npm run format                           # Prettier formatting
 ```bash
 docker compose ps
 docker compose logs nestjs-api
+docker compose logs video-worker
 docker compose exec db pg_isready -U streamtube
+docker compose exec redis redis-cli ping
+docker compose exec minio mc ready local
 curl http://localhost:3000
 ```
 
@@ -119,8 +142,10 @@ Conventions for **how to write** each kind of test (mocking patterns, AAA struct
 
 These settings are required in `package.json` (jest config) and `test/jest-e2e.json` for the project's tests to work correctly:
 
-- `setupFiles: ["dotenv/config"]` — without this, `.env` is not loaded inside the Jest process. `DB_HOST`, `JWT_SECRET`, etc. fall back to undefined or to the host's `localhost`, breaking container-to-container DNS.
+- `setupFiles: ["dotenv/config"]` — without this, `.env` is not loaded inside the Jest process. `DB_HOST`, `REDIS_HOST`, `STORAGE_INTERNAL_ENDPOINT`, `JWT_SECRET`, etc. fall back to undefined or to the host's `localhost`, breaking container-to-container DNS.
 - `testRegex: '.*\\.(spec|integration-spec)\\.ts$'` — covers both unit (`*.spec.ts`) and integration (`*.integration-spec.ts`) suffixes.
+- `transformIgnorePatterns: ["/node_modules/(?!(@nestjs/bullmq|@nestjs/bull-shared)/)"]` — required because `@nestjs/bullmq@12` and `@nestjs/bull-shared@12` ship ESM (`"type": "module"`).
+- **BullMQ queue isolation in tests:** integration tests that enqueue/consume BullMQ jobs override `BULLMQ_PREFIX` with a unique `bull-test-*` namespace and clean up with `queue.obliterate({ force: true })` so test jobs never leak to the live `video-worker` container.
 
 Do not add new test-file suffixes; if a new test type is needed, update the regex deliberately.
 
@@ -144,10 +169,54 @@ Whenever possible, prefer storing only the bare address in `.env` and composing 
 
 ## Architecture
 
-NestJS with standard module structure. Source lives in `src/`, compiled output in `dist/`.
+NestJS 11 with standard modular structure. Source lives in `src/`, compiled output in `dist/`.
 
-- Each domain feature gets its own module (e.g., `UsersModule`, `VideosModule`) registered in `AppModule`
-- Controllers handle HTTP routing; Services hold business logic; both are scoped to their module
+- **HTTP API (`src/main.ts` + `AppModule`):** imports `AuthModule`, `QueueModule`, `StorageModule`, and `VideosModule` (with `UsersModule`, `ChannelsModule`, and `MailModule` composed via domain dependencies). Global `JwtAuthGuard` (opt-out via `@Public()`), global `ThrottlerGuard` (`10 req/min` default, overridden via `@Throttle()` on high-frequency video endpoints), global `ValidationPipe` (`whitelist`, `forbidNonWhitelisted`, `transform`), and global `DomainExceptionFilter` + `ValidationExceptionFilter`.
+- **Standalone Video Worker (`src/worker.ts` + `WorkerModule`):** runs as a separate NestJS `ApplicationContext` (`video-worker` Compose service, no HTTP listener, `app.enableShutdownHooks()`) importing `ConfigModule`, `TypeOrmModule` (`User`, `Channel`, `Video`), `StorageModule`, and `QueueModule`, providing `FfmpegService` and `VideoProcessingProcessor`.
+- Controllers handle HTTP routing; Services hold business logic; both are scoped to their module.
+
+## Videos, Storage, Queue & Worker (Phase 03)
+
+### Modules & Responsibilities
+
+- **`StorageModule` (`src/storage/`):** AWS SDK v3 (`@aws-sdk/client-s3`, `@aws-sdk/s3-request-presigner`) with dual S3 clients (`INTERNAL_S3_CLIENT` for container-to-MinIO API/worker operations; `PUBLIC_S3_CLIENT` for client-facing presigned upload part URLs), `forcePathStyle: true`, and `requestChecksumCalculation: 'WHEN_REQUIRED'`. Bucket/key conventions: `videos` bucket (`<channelId>/<videoId>/original.<ext>`) and `thumbnails` bucket (`<channelId>/<videoId>/thumbnail.jpg`).
+- **`QueueModule` (`src/queue/`):** BullMQ on Redis (`@nestjs/bullmq`, `bullmq`, `ioredis`), queue `video-processing`, job `process-video` (`ProcessVideoJobData: { videoId, channelId, storageKey, mimeType }`), deduplicated via `jobId: videoId`, 3 attempts with 5s exponential backoff, configurable `BULLMQ_PREFIX`.
+- **`VideosModule` (`src/videos/`):** `Video` entity (`videos` table via `1797986153857-CreateVideos.ts`, linked to `channels` with `ON DELETE CASCADE`), `VideoStatus` enum (`DRAFT` → `PROCESSING` → `READY` | `FAILED`), 11-char Base64URL `short_code` (`short-code.util.ts`), RFC 9110 range parser (`range-parser.util.ts`), RFC 6266/5987 filename util (`video-filename.util.ts`), and safe stream piping/cleanup util (`stream-response.util.ts`). Max upload size: `10_737_418_240` bytes (10 GiB), max 10,000 parts; allowed MIME types: `video/mp4`, `video/webm`, `video/quicktime`, `video/x-matroska`.
+- **`WorkerModule` (`src/worker/` + `src/worker.ts`):** `VideoProcessingProcessor` consumes `video-processing` jobs with `WORKER_CONCURRENCY`, fetches an internal presigned GET URL, runs system `ffprobe` and `ffmpeg` via `FfmpegService` (`execFile`, timeout `FFMPEG_TIMEOUT_MS`), uploads a JPEG thumbnail (`<= 1280x720`, preserving aspect ratio, at `min(5s, 10% duration)` with `0s` fallback), and updates the video to `READY` (or `FAILED` with sanitized `processing_error` immediately on `PermanentMediaError`/missing object or after exhausting retries on transient failures).
+
+### Video Endpoints (`/videos`)
+
+| Method & Path | Auth | Status | Throttle | Purpose |
+| :--- | :--- | :--- | :--- | :--- |
+| `POST /videos/uploads/init` | JWT | `201` | Global (`10/min`) | Pre-register `DRAFT` video + initiate S3 multipart upload |
+| `POST /videos/:id/uploads/parts` | JWT (owner) | `200` | `1200/min` | Generate presigned PUT URL for part `1..10000` |
+| `GET /videos/:id/uploads/parts` | JWT (owner) | `200` | `120/min` | List uploaded parts from storage to resume upload |
+| `POST /videos/:id/uploads/complete` | JWT (owner) | `202` | Global (`10/min`) | Assemble multipart upload, set `PROCESSING`, enqueue `process-video` (idempotent on `PROCESSING`/`READY`) |
+| `POST /videos/:id/uploads/abort` | JWT (owner) | `204` | Global (`10/min`) | Abort active multipart upload and delete `DRAFT` record |
+| `GET /videos/:id/status` | JWT (owner) | `200` | `120/min` | Get owner lifecycle status, metadata, `processingError`, and URLs |
+| `GET /videos/:shortCode` | `@Public()` | `200` | `120/min` | Get public metadata and delivery URLs (`READY` videos only; `409` otherwise) |
+| `GET /videos/:shortCode/stream` | `@Public()` | `206` / `200` / `416` | `600/min` | Stream `READY` video via RFC 9110 single byte-range (capped by `STREAM_CHUNK_BYTES`) |
+| `GET /videos/:shortCode/download` | `@Public()` | `200` | `60/min` | Stream full `READY` video with `Content-Disposition: attachment` |
+| `GET /videos/:shortCode/thumbnail` | `@Public()` | `200` | `300/min` | Stream JPEG thumbnail (`Cache-Control: public, max-age=86400`) |
+
+### Phase 03 Environment Variables
+
+Validated via Joi in `src/config/env.validation.ts` (standard local examples in `nestjs-project/.env.example`):
+
+- **Object Storage (`src/config/storage.config.ts`):**
+  - `STORAGE_INTERNAL_ENDPOINT` (default `http://minio:9000`)
+  - `STORAGE_PUBLIC_ENDPOINT` (optional; falls back to `STORAGE_INTERNAL_ENDPOINT`)
+  - `STORAGE_ACCESS_KEY` (required), `STORAGE_SECRET_KEY` (required)
+  - `STORAGE_REGION` (default `us-east-1`)
+  - `STORAGE_VIDEOS_BUCKET` (default `videos`), `STORAGE_THUMBNAILS_BUCKET` (default `thumbnails`)
+  - `STORAGE_PRESIGN_TTL_SECONDS` (default `900`)
+  - `STORAGE_PART_SIZE_BYTES` (min `5242880`, default `10485760`)
+  - `STREAM_CHUNK_BYTES` (default `2097152`)
+- **Queue & Worker (`src/config/queue.config.ts`):**
+  - `REDIS_HOST` (default `redis`), `REDIS_PORT` (default `6379`)
+  - `BULLMQ_PREFIX` (optional, default `bull`; omitted from `.env.example`, primarily overridden in integration tests for queue isolation)
+  - `WORKER_CONCURRENCY` (default `2`)
+  - `FFMPEG_TIMEOUT_MS` (default `30000`)
 
 ## Code Conventions
 
