@@ -1,7 +1,7 @@
 # task-phase-03-hardening — Progress
 
 **Status:** in_progress
-**SIs:** 4/9 completed
+**SIs:** 5/9 completed
 
 ### SI-1 — Harden `video-worker` bootstrap entrypoint, container healthcheck, and core infra defaults
 - **Status:** completed
@@ -38,9 +38,12 @@
   - Independent review executed with `gemini-4-neon-high` (`APPROVED` on Round 1, `Findings: None`).
 
 ### SI-5 — Add full-pipeline video E2E suite with in-process `WorkerModule` and `BULLMQ_PREFIX` isolation
-- **Status:** pending
-- **Tests:** pending
-- **Observations:** none
+- **Status:** completed
+- **Tests:** 5 passing (SI-5: `test/videos-pipeline.e2e-spec.ts`, 4.69 s); full suite: 6/6 suites (72 tests) e2e, 47/47 suites (362 tests) unit+integration, `tsc --noEmit` exit 0, `lint` exit 0
+- **Observations:**
+  - Zero-mock end-to-end suite: user email confirmation runs against real Compose Mailpit (`src/test/mailpit.ts`) rather than spying on `MailService`, alongside real PostgreSQL, Redis, MinIO (`http://minio.localhost:9000`), and system `ffmpeg`/`ffprobe`.
+  - Landscape (6s `1600x900`) and vertical/short (2s `1080x1920`) >5 MiB MP4 fixtures are synthesized on-the-fly with CBR fast-start `libx264`, uploaded across two multipart chunks with mid-upload `GET /videos/:id/uploads/parts` resume and part-boundary `206` Range verification.
+  - Independent review executed with `gemini-4-neon-high` (`APPROVED` on Round 1; 1 non-blocking minor note about `app.close()` ordering if a teardown assertion ever throws).
 
 ### SI-6 — Build real 10 GiB non-blocking upload proof script and Makefile target
 - **Status:** pending
