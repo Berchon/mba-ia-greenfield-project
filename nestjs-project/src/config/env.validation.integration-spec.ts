@@ -14,6 +14,7 @@ interface ValidatedEnv {
   STREAM_CHUNK_BYTES: number;
   REDIS_HOST: string;
   REDIS_PORT: number;
+  BULLMQ_PREFIX: string;
   WORKER_CONCURRENCY: number;
   FFMPEG_TIMEOUT_MS: number;
 }
@@ -75,6 +76,7 @@ describe('envValidationSchema — Storage and Queue', () => {
     expect(value.STREAM_CHUNK_BYTES).toBe(2097152);
     expect(value.REDIS_HOST).toBe('redis');
     expect(value.REDIS_PORT).toBe(6379);
+    expect(value.BULLMQ_PREFIX).toBe('bull');
     expect(value.WORKER_CONCURRENCY).toBe(2);
     expect(value.FFMPEG_TIMEOUT_MS).toBe(30000);
   });

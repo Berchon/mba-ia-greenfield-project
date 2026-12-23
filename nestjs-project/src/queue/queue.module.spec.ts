@@ -26,6 +26,7 @@ describe('QueueModule', () => {
       ...originalEnv,
       REDIS_HOST: 'test-redis',
       REDIS_PORT: '6380',
+      BULLMQ_PREFIX: 'test-bull',
     };
 
     const mockQueue = {
@@ -68,6 +69,7 @@ describe('QueueModule', () => {
       host: 'test-redis',
       port: 6380,
     });
+    expect(sharedConfig.prefix).toBe('test-bull');
     expect(queueOptions.name).toBe(VIDEO_PROCESSING_QUEUE);
     expect(queueOptions.defaultJobOptions).toEqual(
       VIDEO_PROCESSING_DEFAULT_JOB_OPTIONS,

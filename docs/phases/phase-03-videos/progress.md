@@ -1,7 +1,7 @@
 # phase-03-videos — Progress
 
 **Status:** in_progress
-**SIs:** 5/7 completed
+**SIs:** 6/7 completed
 
 ### SI-03.1 — Set Up Infrastructure, Environment Config, and Dependencies
 - **Status:** completed
@@ -54,9 +54,14 @@
   - **Independent reviewer verdicts:** Initial review (`claude-sonnet-5-5-high`) returned `APPROVED` (`0 BLOCKING / 0 MAJOR / 0 MINOR`) after resolving `MAJOR-1` + `MINOR-1/2/4/5`. Deep-context re-audit (`claude-sonnet-5-5-high`, full docs + `SI-03.1`–`SI-03.7`) returned `CHANGES_REQUESTED` (`0 BLOCKING / 4 MAJOR / 9 MINOR`), all `MAJOR`s (`M1`–`M4`) and `MINOR-1/2/3/7` resolved (plus abort-vs-complete delete race caught before Round 2), final Round 2 verdict: `APPROVED` (`0 BLOCKING / 0 MAJOR / 3 MINOR` non-blocking notes listed above).
 
 ### SI-03.6 — Implement Standalone Video Processing Worker with FFprobe and FFmpeg
-- **Status:** pending
-- **Tests:** pending
-- **Observations:** none
+- **Status:** completed
+- **Tests:** `worker.module.spec.ts`, `ffmpeg.service.spec.ts`, `video-processing.processor.spec.ts`, `video-processing.processor.integration-spec.ts` passing (4/4 suites, 28/28 tests; full suite: 38/38 suites, 254/254 tests; e2e: 3/3 suites, 52/52 tests; `tsc --noEmit`, `build`, & `lint` exit 0)
+- **Observations:**
+  - **Queue prefix isolation (`BULLMQ_PREFIX`):** Added optional `BULLMQ_PREFIX` (default `'bull'`) in `queue.config.ts`, `env.validation.ts`, and `queue.module.ts` so `video-processing.processor.integration-spec.ts`, `video-queue.service.integration-spec.ts`, and `videos.service.integration-spec.ts` each run under a unique `bull-test-*` namespace with `queue.obliterate({ force: true })` teardown — zero test jobs leak to the live `video-worker` container and zero `bull-test-*` keys remain in Redis.
+  - **Graceful shutdown & Docker lifecycle:** Wired `video-worker` in `compose.yaml` with `init: true`, `stop_grace_period: 35s` (above `FFMPEG_TIMEOUT_MS=30000`), and direct `ts-node` exec form so `SIGTERM` triggers NestJS shutdown hooks cleanly in `0.2s` without binding port `3000`; rebuilt `nestjs-api` image from `Dockerfile.dev` so `ffmpeg`/`ffprobe` are present in both containers.
+  - **Error classification rationale (`ENOENT`/`EACCES`):** Treated spawn/permission errors (`ENOENT`, `EACCES`) as `TransientMediaError` intentionally — binary/node misconfiguration is an infrastructure fault rather than corrupt media, allowing retry across healthy workers and still persisting `FAILED` if all 3 attempts fail.
+  - **Reviewer minor notes (non-blocking):** `worker.module.spec.ts` connects to real Compose PostgreSQL when compiling `WorkerModule` (matching the plan filename and existing module compilation specs); `nestjs-project/CLAUDE.md` worker documentation deferred to Stage 4 (Closing); optional polish items logged (`queue.config.ts` `.trim()` on `BULLMQ_PREFIX`, extra `env.validation` cases for custom/blank prefix, closing worker before `obliterate()`, and probing thumbnail dimensions on the `<5s` test).
+  - **Independent reviewer verdicts:** Round 1 (`claude-sonnet-5-5-high`) returned `APPROVED` (`0 BLOCKING / 0 MAJOR / 5 MINOR`). After resolving `MINOR-2` (`BULLMQ_PREFIX` isolation) and `MINOR-3` (`stop_grace_period: 35s`), Round 2 (`gemini-4-neon-high`, isolated read-only `reviewer` subagent due to third-party 5h quota limit on Claude) returned `APPROVED` (`0 BLOCKING / 0 MAJOR / 3 MINOR`).
 
 ### SI-03.7 — Implement Video Metadata, Byte-Range Streaming, Download, and Thumbnail Endpoints
 - **Status:** pending

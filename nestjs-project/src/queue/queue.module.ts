@@ -19,6 +19,7 @@ import { VideoQueueService } from './video-queue.service';
           host: config.host,
           port: config.port,
         },
+        prefix: config.prefix,
       }),
     }),
     BullModule.registerQueue({

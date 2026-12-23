@@ -40,6 +40,7 @@ export const envValidationSchema = Joi.object({
   STREAM_CHUNK_BYTES: Joi.number().integer().positive().default(2097152),
   REDIS_HOST: Joi.string().default('redis'),
   REDIS_PORT: Joi.number().port().default(6379),
+  BULLMQ_PREFIX: Joi.string().trim().min(1).default('bull'),
   WORKER_CONCURRENCY: Joi.number().integer().positive().default(2),
   FFMPEG_TIMEOUT_MS: Joi.number().integer().positive().default(30000),
 });

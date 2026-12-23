@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { getQueueToken } from '@nestjs/bullmq';
 import { ConfigModule } from '@nestjs/config';
 import { Test, TestingModule } from '@nestjs/testing';
@@ -48,6 +49,7 @@ describe('VideosService (integration — PostgreSQL, MinIO, Redis)', () => {
   let userRepository: Repository<User>;
   let videoRepository: Repository<Video>;
   let queue: Queue<ProcessVideoJobData>;
+  let originalBullmqPrefix: string | undefined;
 
   const videosBucket = process.env.STORAGE_VIDEOS_BUCKET || 'videos';
   const createdObjects: { bucket: string; key: string }[] = [];
@@ -73,6 +75,9 @@ describe('VideosService (integration — PostgreSQL, MinIO, Redis)', () => {
   }
 
   beforeAll(async () => {
+    originalBullmqPrefix = process.env.BULLMQ_PREFIX;
+    process.env.BULLMQ_PREFIX = `bull-test-videos-${randomUUID().slice(0, 8)}`;
+
     moduleRef = await Test.createTestingModule({
       imports: [
         ConfigModule.forRoot({
@@ -110,8 +115,16 @@ describe('VideosService (integration — PostgreSQL, MinIO, Redis)', () => {
   });
 
   afterAll(async () => {
+    if (queue) {
+      await queue.obliterate({ force: true }).catch(() => undefined);
+    }
     if (moduleRef) {
       await moduleRef.close();
+    }
+    if (originalBullmqPrefix === undefined) {
+      delete process.env.BULLMQ_PREFIX;
+    } else {
+      process.env.BULLMQ_PREFIX = originalBullmqPrefix;
     }
   });
 

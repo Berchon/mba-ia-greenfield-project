@@ -16,9 +16,13 @@ describe('VideoQueueService (integration — Redis)', () => {
   let moduleRef: TestingModule;
   let videoQueueService: VideoQueueService;
   let queue: Queue<ProcessVideoJobData>;
+  let originalBullmqPrefix: string | undefined;
   const createdJobIds: string[] = [];
 
   beforeAll(async () => {
+    originalBullmqPrefix = process.env.BULLMQ_PREFIX;
+    process.env.BULLMQ_PREFIX = `bull-test-queue-${randomUUID().slice(0, 8)}`;
+
     moduleRef = await Test.createTestingModule({
       imports: [
         ConfigModule.forRoot({
@@ -40,8 +44,16 @@ describe('VideoQueueService (integration — Redis)', () => {
       const job = await queue.getJob(jobId).catch(() => undefined);
       await job?.remove().catch(() => undefined);
     }
+    if (queue) {
+      await queue.obliterate({ force: true }).catch(() => undefined);
+    }
     if (moduleRef) {
       await moduleRef.close();
+    }
+    if (originalBullmqPrefix === undefined) {
+      delete process.env.BULLMQ_PREFIX;
+    } else {
+      process.env.BULLMQ_PREFIX = originalBullmqPrefix;
     }
   });
 

@@ -23,6 +23,9 @@ services:
     build:
       context: .
       dockerfile: Dockerfile.dev
+    init: true
+    stop_grace_period: 35s
+    command: ["./node_modules/.bin/ts-node", "-r", "tsconfig-paths/register", "src/worker.ts"]
     volumes:
       - .:/home/node/app
     depends_on:
