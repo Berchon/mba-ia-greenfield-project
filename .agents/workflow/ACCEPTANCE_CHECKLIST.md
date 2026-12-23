@@ -33,6 +33,7 @@ Reusable acceptance checklist for StreamTube phases, keeping universal engineeri
 
 ### 3. Documentation & Tooling
 - [ ] `CLAUDE.md` (and `AGENTS.md`/`GEMINI.md` symlinks) updated to reflect implemented modules, endpoints, and infrastructure accurately.
+- [ ] `docs/deployment-notes.md` reviewed and updated with any production-only infrastructure requirements discovered during the phase (e.g., S3 bucket lifecycle rules, external endpoints, persistence).
 - [ ] Antigravity foundation remains synced with `.claude/` (`python3 .agents/scripts/sync-from-claude.py --check` exits 0), and phase artifacts match the required contract format.
 
 ### 4. Universal Automatic Disqualification Checks (Must All Be Clear)

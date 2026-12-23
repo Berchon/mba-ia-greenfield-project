@@ -8,21 +8,24 @@ import {
   TokenExpiredException,
   TokenReuseDetectedException,
 } from '../exceptions/domain.exception';
+import { RangeNotSatisfiableException } from '../../videos/exceptions/video.exceptions';
 
 describe('DomainExceptionFilter', () => {
   let filter: DomainExceptionFilter;
   let mockJson: jest.Mock;
   let mockStatus: jest.Mock;
+  let mockSetHeader: jest.Mock;
   let mockHost: ArgumentsHost;
 
   beforeEach(() => {
     filter = new DomainExceptionFilter();
     mockJson = jest.fn();
     mockStatus = jest.fn().mockReturnValue({ json: mockJson });
+    mockSetHeader = jest.fn();
 
     mockHost = {
       switchToHttp: () => ({
-        getResponse: () => ({ status: mockStatus }),
+        getResponse: () => ({ status: mockStatus, setHeader: mockSetHeader }),
         getRequest: () => ({ url: '/test', method: 'POST' }),
       }),
       getArgs: () => [],
@@ -91,11 +94,24 @@ describe('DomainExceptionFilter', () => {
   it('maps TokenReuseDetectedException to 401 with TOKEN_REUSE_DETECTED', () => {
     filter.catch(new TokenReuseDetectedException(), mockHost);
 
+    expect(mockSetHeader).not.toHaveBeenCalled();
     expect(mockStatus).toHaveBeenCalledWith(401);
     expect(mockJson).toHaveBeenCalledWith({
       statusCode: 401,
       error: 'TOKEN_REUSE_DETECTED',
       message: expect.any(String) as unknown as string,
+    });
+  });
+
+  it('emits optional response headers (such as Content-Range on 416) alongside the standard error envelope', () => {
+    filter.catch(new RangeNotSatisfiableException(4096), mockHost);
+
+    expect(mockSetHeader).toHaveBeenCalledWith('Content-Range', 'bytes */4096');
+    expect(mockStatus).toHaveBeenCalledWith(416);
+    expect(mockJson).toHaveBeenCalledWith({
+      statusCode: 416,
+      error: 'RANGE_NOT_SATISFIABLE',
+      message: 'Requested byte range is not satisfiable',
     });
   });
 });

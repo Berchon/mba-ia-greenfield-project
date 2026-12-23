@@ -5,9 +5,9 @@ libs:
     context7_id: "/nestjs/bull"
     fetched_at: "2026-12-21T17:33:00-03:00"
   "bullmq":
-    version: "^5.x"
+    version: "^6.x"
     context7_id: "/taskforcesh/bullmq"
-    fetched_at: "2026-12-21T17:33:00-03:00"
+    fetched_at: "2026-12-22T20:38:00-03:00"
   "@aws-sdk/client-s3":
     version: "^3.x"
     context7_id: "/aws/aws-sdk-js-v3"
@@ -44,6 +44,7 @@ sources_mtime:
 
 ### bullmq
 
+- **v6 compatibility note (`SI-03.3`):** `package.json` installs `bullmq@^6.9.0` alongside `@nestjs/bullmq@^12.1.0` (`peerDependencies: bullmq@^6.0.0`) and `ioredis` (optional peer in BullMQ v6, required when passing connection options `{ host, port }`). Context7 confirmed `jobId`, `delay`, `attempts`, `backoff`, `removeOnFail`, and `removeOnComplete` remain valid v6 job options. Because `@nestjs/bullmq@12.x` and `@nestjs/bull-shared@12.x` ship ESM (`"type": "module"`), Jest requires `transformIgnorePatterns: ["/node_modules/(?!(@nestjs/bullmq|@nestjs/bull-shared)/)"]`.
 - **Retries & exponential backoff:** Configure `attempts` and `backoff` either per job (`queue.add(name, data, { attempts: 3, backoff: { type: 'exponential', delay: 1000 } })`) or on the queue's `defaultJobOptions`. Without `attempts`, failed jobs are not retried; without `backoff`, retries fire immediately.
 - **Permanent failure classification (`UnrecoverableError`):** Throw `new UnrecoverableError(reason)` inside `process(job)` to immediately move the job to the `failed` set without consuming remaining retry attempts (used in Phase 03 for corrupt/invalid media files per `TD-07`).
 - **Retry accounting:** BullMQ increments `job.attemptsMade += 1` *after* `moveToFailed` / `moveToCompleted`, so during execution of attempt `k`, `job.attemptsMade` is `k - 1`.
