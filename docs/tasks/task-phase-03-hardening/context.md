@@ -2,7 +2,7 @@
 kind: task
 name: task-phase-03-hardening
 sources_mtime:
-  docs/decisions/technical-decisions-phase-03-hardening.md: "2026-12-23T05:42:33-03:00"
+  docs/decisions/technical-decisions-phase-03-hardening.md: "2026-12-23T16:39:15-03:00"
   docs/decisions/technical-decisions-phase-01-configuracao-base.md: "2026-12-18T01:53:58-03:00"
   docs/decisions/technical-decisions-phase-03-videos.md: "2026-12-22T02:01:34-03:00"
   docs/decisions/technical-decisions-phase-02-auth.md: "2026-12-16T20:07:37-03:00"
@@ -21,12 +21,12 @@ Operational hardening, infrastructure resilience, background reconciliation, ful
 
 | Ref | Source | Scope | Topic | Status | Decision | Libraries |
 |-----|--------|-------|-------|--------|----------|-----------|
-| phase-03-hardening/TD-01 | ad-hoc | Backend | Video Worker Fresh-Clone Bootstrap & Container Healthcheck… | pending | — | — |
-| phase-03-hardening/TD-02 | ad-hoc | Cross-layer | Unified Host & Container Presigned URL Reachability… | pending | — | — |
-| phase-03-hardening/TD-03 | ad-hoc | Backend | Background Video Reconciliation Scheduling & Execution Host… | pending | — | — |
-| phase-03-hardening/TD-04 | ad-hoc | Backend | Reconciliation Concurrency, Thresholds & Stuck-PROCESSING… | pending | — | — |
-| phase-03-hardening/TD-05 | ad-hoc | Backend | Full-Pipeline Video E2E Orchestration & BullMQ Isolation… | pending | — | — |
-| phase-03-hardening/TD-06 | ad-hoc | Repo-wide | Real 10 GiB Non-Blocking Upload Proof Methodology | pending | — | — |
+| phase-03-hardening/TD-01 | ad-hoc | Backend | Video Worker Fresh-Clone Bootstrap & Container Healthcheck… | decided | A | — |
+| phase-03-hardening/TD-02 | ad-hoc | Cross-layer | Unified Host & Container Presigned URL Reachability… | decided | A | — |
+| phase-03-hardening/TD-03 | ad-hoc | Backend | Background Video Reconciliation Scheduling & Execution Host… | decided | A | `@nestjs/bullmq`, `bullmq` |
+| phase-03-hardening/TD-04 | ad-hoc | Backend | Reconciliation Concurrency, Thresholds & Stuck-PROCESSING… | decided | A | `typeorm`, `bullmq` |
+| phase-03-hardening/TD-05 | ad-hoc | Backend | Full-Pipeline Video E2E Orchestration & BullMQ Isolation… | decided | A | — |
+| phase-03-hardening/TD-06 | ad-hoc | Repo-wide | Real 10 GiB Non-Blocking Upload Proof Methodology | decided | A | — |
 
 _Source files:_
 
@@ -34,7 +34,35 @@ _Source files:_
 
 ## Decisions Detail
 
-_No decided TDs yet._
+### phase-03-hardening/TD-01
+
+**Recommendation:** Solves fresh-clone exit `127` and pre-migration startup cleanly without breaking the existing bind-mounted `npm install` DX, preserves `init: true` and `stop_grace_period: 35s` signal forwarding, and verifies real worker readiness without adding an HTTP listener.
+**Libraries:** —
+
+### phase-03-hardening/TD-02
+
+**Recommendation:** Unifies host browser, host CLI script, and in-container test reachability under a single SigV4-valid endpoint with zero extra containers and native `ETag` CORS exposure aligned with MinIO's actual S3 compatibility surface.
+**Libraries:** —
+
+### phase-03-hardening/TD-03
+
+**Recommendation:** Leverages the existing BullMQ + Redis + standalone `video-worker` architecture with zero new dependencies, native cross-replica schedule deduplication, clean `BULLMQ_PREFIX` test isolation, and zero impact on `nestjs-api`.
+**Libraries:** `@nestjs/bullmq`, `bullmq`
+
+### phase-03-hardening/TD-04
+
+**Recommendation:** Guarantees crash-safe single-runner mutual exclusion without TTL split-brain or idle-in-transaction anti-patterns, stays race-safe against live API traffic, and cleanly heals both 24h abandoned `DRAFT` records and dual-write stuck `PROCESSING` rows.
+**Libraries:** `typeorm`, `bullmq`
+
+### phase-03-hardening/TD-05
+
+**Recommendation:** Delivers deterministic, isolated, zero-mock end-to-end verification of the entire video pipeline inside `npm run test:e2e`, complementing the live cross-container manual flow scripts.
+**Libraries:** —
+
+### phase-03-hardening/TD-06
+
+**Recommendation:** Empirically proves every Phase 03 10 GiB non-blocking requirement end-to-end against real Compose services in minutes without wasting 10 GiB of host disk or CPU encoding time.
+**Libraries:** —
 
 ## Inherited Decisions Detail
 

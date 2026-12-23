@@ -1,7 +1,7 @@
 ---
 scope_type: ad-hoc
 related_phases: [3]
-status: pending
+status: decided
 date: 2026-12-23
 scope_description: "Operational hardening, infrastructure resilience, background reconciliation, full-pipeline E2E isolation, and real 10 GiB non-blocking upload proof decisions for StreamTube Phase 03 (Video Upload and Processing)."
 ---
@@ -55,7 +55,7 @@ _Subprojects in scope:_
 
 **Recommendation:** **Option A (Resilient bootstrap entrypoint with `exec` + `restart: unless-stopped` + non-HTTP heartbeat healthcheck)** — Solves fresh-clone exit `127` and pre-migration startup cleanly without breaking the existing bind-mounted `npm install` DX, preserves `init: true` and `stop_grace_period: 35s` signal forwarding, and verifies real worker readiness without adding an HTTP listener.
 
-**Decision:** _[pending]_
+**Decision:** Option A (Resilient bootstrap entrypoint with `exec` + `restart: unless-stopped` + non-HTTP heartbeat healthcheck)
 
 ---
 
@@ -86,7 +86,7 @@ _Subprojects in scope:_
 
 **Recommendation:** **Option A (RFC 6761 `http://minio.localhost:9000` with Compose alias `minio.localhost` + explicit `MINIO_API_CORS_ALLOW_ORIGIN` verified in `minio-init` and tests)** — Unifies host browser, host CLI script, and in-container test reachability under a single SigV4-valid endpoint with zero extra containers and native `ETag` CORS exposure aligned with MinIO's actual S3 compatibility surface.
 
-**Decision:** _[pending]_
+**Decision:** Option A (RFC 6761 `http://minio.localhost:9000` + Compose alias `minio.localhost` + `MINIO_API_CORS_ALLOW_ORIGIN` verified in `minio-init` and tests)
 
 ---
 
@@ -117,7 +117,8 @@ _Subprojects in scope:_
 
 **Recommendation:** **Option A (Dedicated `video-maintenance` BullMQ queue with BullMQ v6 `upsertJobScheduler()` hosted in `WorkerModule`)** — Leverages the existing BullMQ + Redis + standalone `video-worker` architecture with zero new dependencies, native cross-replica schedule deduplication, clean `BULLMQ_PREFIX` test isolation, and zero impact on `nestjs-api`.
 
-**Decision:** _[pending]_
+**Decision:** Option A (Dedicated `video-maintenance` BullMQ queue with BullMQ v6 `upsertJobScheduler()` hosted in `WorkerModule`)
+**Libraries:** `@nestjs/bullmq`, `bullmq`
 
 ---
 
@@ -150,7 +151,8 @@ _Subprojects in scope:_
 
 **Recommendation:** **Option A (PostgreSQL session advisory lock on a dedicated `QueryRunner` + bounded batch `LIMIT` + conditional state transitions + BullMQ `jobId` inspection)** — Guarantees crash-safe single-runner mutual exclusion without TTL split-brain or idle-in-transaction anti-patterns, stays race-safe against live API traffic, and cleanly heals both 24h abandoned `DRAFT` records and dual-write stuck `PROCESSING` rows.
 
-**Decision:** _[pending]_
+**Decision:** Option A (PostgreSQL `pg_try_advisory_lock` on dedicated `QueryRunner` + bounded batch `LIMIT` + conditional SQL + BullMQ `jobId` inspection)
+**Libraries:** `typeorm`, `bullmq`
 
 ---
 
@@ -181,7 +183,7 @@ _Subprojects in scope:_
 
 **Recommendation:** **Option A (In-process `AppModule` + `WorkerModule` with per-suite `BULLMQ_PREFIX` isolation and `RECONCILE_ENABLED=false` against real Compose services)** — Delivers deterministic, isolated, zero-mock end-to-end verification of the entire video pipeline inside `npm run test:e2e`, complementing the live cross-container manual flow scripts.
 
-**Decision:** _[pending]_
+**Decision:** Option A (In-process `AppModule` + `WorkerModule` with per-suite `BULLMQ_PREFIX` isolation and `RECONCILE_ENABLED=false` against real Compose services)
 
 ---
 
@@ -212,7 +214,7 @@ _Subprojects in scope:_
 
 **Recommendation:** **Option A (On-the-fly padded fast-start ISO BMFF MP4 with 64-bit `free` box, reusable zero buffer, configurable `PROOF_SIZE_BYTES` defaulting to 10 GiB, concurrent API RSS/latency probes, and guaranteed `finally` cleanup)** — Empirically proves every Phase 03 10 GiB non-blocking requirement end-to-end against real Compose services in minutes without wasting 10 GiB of host disk or CPU encoding time.
 
-**Decision:** _[pending]_
+**Decision:** Option A (On-the-fly padded fast-start ISO BMFF MP4 with 64-bit `free` box, reusable zero buffer, configurable `PROOF_SIZE_BYTES` defaulting to 10 GiB, API RSS/latency probes, and `finally` cleanup)
 
 ---
 
@@ -220,9 +222,9 @@ _Subprojects in scope:_
 
 | ID | Scope | Decision | Recommendation | Choice |
 |----|-------|----------|---------------|--------|
-| TD-01 | Backend | Video Worker Fresh-Clone Bootstrap & Container Healthcheck Strategy | A (Resilient `exec` entrypoint + `restart: unless-stopped` + non-HTTP heartbeat healthcheck) | _[pending]_ |
-| TD-02 | Cross-layer | Unified Host & Container Presigned URL Reachability (`minio.localhost`) & Local MinIO CORS | A (RFC 6761 `http://minio.localhost:9000` + Compose alias + `MINIO_API_CORS_ALLOW_ORIGIN` verified in `minio-init`/tests) | _[pending]_ |
-| TD-03 | Backend | Background Video Reconciliation Scheduling & Execution Hosting | A (Dedicated `video-maintenance` BullMQ queue + BullMQ v6 `upsertJobScheduler()` in `WorkerModule`) | _[pending]_ |
-| TD-04 | Backend | Reconciliation Concurrency Coordination, Safety Thresholds & Stuck-`PROCESSING` Recovery Semantics | A (PostgreSQL `pg_try_advisory_lock` on dedicated `QueryRunner` + batch `LIMIT` + conditional SQL + BullMQ `jobId` inspection) | _[pending]_ |
-| TD-05 | Backend | Full-Pipeline Video E2E Orchestration & BullMQ Queue Isolation Strategy | A (In-process `AppModule` + `WorkerModule` with per-suite `BULLMQ_PREFIX` isolation & `RECONCILE_ENABLED=false`) | _[pending]_ |
-| TD-06 | Repo-wide | Real 10 GiB Non-Blocking Upload Proof Methodology | A (On-the-fly fast-start ISO BMFF MP4 + 64-bit `free` box padding, reusable zero buffer, configurable 10 GiB default, API RSS/latency probes & cleanup) | _[pending]_ |
+| TD-01 | Backend | Video Worker Fresh-Clone Bootstrap & Container Healthcheck Strategy | A (Resilient `exec` entrypoint + `restart: unless-stopped` + non-HTTP heartbeat healthcheck) | Option A (Resilient `exec` entrypoint + `restart: unless-stopped` + heartbeat healthcheck) |
+| TD-02 | Cross-layer | Unified Host & Container Presigned URL Reachability (`minio.localhost`) & Local MinIO CORS | A (RFC 6761 `http://minio.localhost:9000` + Compose alias + `MINIO_API_CORS_ALLOW_ORIGIN` verified in `minio-init`/tests) | Option A (RFC 6761 `http://minio.localhost:9000` + Compose alias + MinIO CORS) |
+| TD-03 | Backend | Background Video Reconciliation Scheduling & Execution Hosting | A (Dedicated `video-maintenance` BullMQ queue + BullMQ v6 `upsertJobScheduler()` in `WorkerModule`) | Option A (`video-maintenance` BullMQ queue + `upsertJobScheduler()` in `WorkerModule`) |
+| TD-04 | Backend | Reconciliation Concurrency Coordination, Safety Thresholds & Stuck-`PROCESSING` Recovery Semantics | A (PostgreSQL `pg_try_advisory_lock` on dedicated `QueryRunner` + batch `LIMIT` + conditional SQL + BullMQ `jobId` inspection) | Option A (PG `pg_try_advisory_lock` on `QueryRunner` + batch `LIMIT` + BullMQ `jobId` inspection) |
+| TD-05 | Backend | Full-Pipeline Video E2E Orchestration & BullMQ Queue Isolation Strategy | A (In-process `AppModule` + `WorkerModule` with per-suite `BULLMQ_PREFIX` isolation & `RECONCILE_ENABLED=false`) | Option A (In-process `AppModule` + `WorkerModule` with unique `BULLMQ_PREFIX`) |
+| TD-06 | Repo-wide | Real 10 GiB Non-Blocking Upload Proof Methodology | A (On-the-fly fast-start ISO BMFF MP4 + 64-bit `free` box padding, reusable zero buffer, configurable 10 GiB default, API RSS/latency probes & cleanup) | Option A (On-the-fly fast-start ISO BMFF MP4 + 64-bit `free` box + API RSS/latency probes) |
