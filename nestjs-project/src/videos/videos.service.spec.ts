@@ -947,14 +947,17 @@ describe('VideosService', () => {
 
       await service.abortUpload(video.id, channel.user_id);
 
-      expect(storageService.deleteObject).toHaveBeenCalledWith({
-        bucket: 'videos',
-        key: video.storage_key,
-      });
       expect(videoRepository.delete).toHaveBeenCalledWith({
         id: video.id,
         status: VideoStatus.DRAFT,
       });
+      expect(storageService.deleteObject).toHaveBeenCalledWith({
+        bucket: 'videos',
+        key: video.storage_key,
+      });
+      expect(videoRepository.delete.mock.invocationCallOrder[0]).toBeLessThan(
+        storageService.deleteObject.mock.invocationCallOrder[0],
+      );
     });
 
     it('still deletes DRAFT row when best-effort deleteObject fails after NoSuchUpload', async () => {
