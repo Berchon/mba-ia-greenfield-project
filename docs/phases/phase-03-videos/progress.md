@@ -1,7 +1,7 @@
 # phase-03-videos — Progress
 
 **Status:** in_progress
-**SIs:** 2/7 completed
+**SIs:** 3/7 completed
 
 ### SI-03.1 — Set Up Infrastructure, Environment Config, and Dependencies
 - **Status:** completed
@@ -21,9 +21,13 @@
   - **Reviewer minor note (`storage.service.integration-spec.ts` cleanup):** Keys are pushed to `createdObjects` before uploading and deleted in `afterAll` with `.catch(() => undefined)` intentionally so partially created objects are still cleaned up without masking test failures; the Range stream destroy check (`streamToDestroy.body.destroy()`) is verified in the integration spec.
 
 ### SI-03.3 — Implement QueueModule and Video Processing Queue Contract
-- **Status:** pending
-- **Tests:** pending
-- **Observations:** none
+- **Status:** completed
+- **Tests:** `queue.module.spec.ts`, `video-queue.service.spec.ts`, `video-queue.service.integration-spec.ts` passing (3/3 suites, 3/3 tests; full suite: 29/29 suites, 171/171 tests; e2e: 3/3 suites, 52/52 tests; `tsc --noEmit` & `lint` exit 0)
+- **Observations:**
+  - **BullMQ v6 + `ioredis`:** `bullmq@^6.9.0` treats `ioredis` as an optional dependency; installed `ioredis` explicitly in `nestjs-project/package.json` so `connection: { host, port }` connects to Redis.
+  - **Jest ESM compatibility:** `@nestjs/bullmq@12.1.0` and `@nestjs/bull-shared@12.1.0` ship ESM (`"type": "module"`). Node `v25.6.0` loads them natively at runtime, while Jest requires `transformIgnorePatterns: ["/node_modules/(?!(@nestjs/bullmq|@nestjs/bull-shared)/)"]` in both `nestjs-project/package.json` and `nestjs-project/test/jest-e2e.json`.
+  - **Library docs update:** Updated `docs/phases/phase-03-videos/library-refs.md` from `bullmq ^5.x` to `^6.x` after verifying `jobId`, `delay`, `attempts`, `backoff`, `removeOnComplete`, and `removeOnFail` via Context7.
+  - **Production Redis note:** Added a `## Message Queue (Redis / BullMQ)` reminder to `docs/deployment-notes.md` for production auth, TLS, and `db` index configuration (local `QueueModule` remains minimal with `REDIS_HOST` and `REDIS_PORT`).
 
 ### SI-03.4 — Create Video Entity, Status Enum, Short Code Utility, and TypeORM Migration
 - **Status:** pending

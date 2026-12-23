@@ -13,3 +13,11 @@ Living operational notes for differences between local Docker Compose developmen
 - **Local MinIO image provenance (Phase 03 / `SI-03.1`, `TD-02`):**
   - Official `minio/minio`, `minio/mc`, and `quay.io/minio/*` community tags are no longer reachable (`denied` / `no such manifest`). Local Docker Compose pins `ghcr.io/coollabsio/minio:RELEASE.2025-10-15T17-29-55Z@sha256:69b55a1c1c5dc285ce04db96689f5b2102317fc77a50680a1874ca6efd1c87f9` by immutable digest (bundling `minio`, `mc`, and `sh`).
   - **Production action:** do **not** run a frozen community MinIO mirror in production. Use managed S3-compatible storage (AWS S3, Cloudflare R2, etc.) or an actively maintained open-source S3-compatible server (e.g., SeaweedFS, RustFS, or Garage).
+
+---
+
+## Message Queue (Redis / BullMQ)
+
+- **Redis authentication, TLS, and database selection (Phase 03 / `SI-03.3`, `TD-01`):**
+  - Local Docker Compose connects `QueueModule` using only `REDIS_HOST` and `REDIS_PORT` (`connection: { host, port }`) with no auth or TLS.
+  - **Production action:** managed Redis services typically require authentication (`password`/`username`), TLS (`tls: {}` or `rediss://`), and optionally a dedicated logical `db` index. Extend `queueConfig` and `env.validation.ts` before deploying to production.
