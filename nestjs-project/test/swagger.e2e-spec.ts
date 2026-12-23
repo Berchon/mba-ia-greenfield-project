@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { SwaggerModule } from '@nestjs/swagger';
@@ -6,7 +8,7 @@ import { App } from 'supertest/types';
 import { AppModule } from '../src/app.module';
 import { DomainExceptionFilter } from '../src/common/filters/domain-exception.filter';
 import { ValidationExceptionFilter } from '../src/common/filters/validation-exception.filter';
-import { buildSwaggerConfig } from '../src/swagger/swagger-document';
+import { buildSwaggerDocument } from '../src/swagger/swagger-document';
 
 async function createApp(withSwagger: boolean): Promise<INestApplication<App>> {
   const moduleFixture = await Test.createTestingModule({
@@ -27,7 +29,7 @@ async function createApp(withSwagger: boolean): Promise<INestApplication<App>> {
   );
 
   if (withSwagger) {
-    const document = SwaggerModule.createDocument(app, buildSwaggerConfig());
+    const document = buildSwaggerDocument(app);
     SwaggerModule.setup('api/docs', app, document, {
       customSiteTitle: 'StreamTube API Docs',
       swaggerOptions: { persistAuthorization: true },
@@ -77,6 +79,131 @@ describe('Swagger endpoints (e2e)', () => {
       ).toMatchObject({
         'access-token': { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' },
       });
+    });
+
+    it('documents all /videos/* endpoints, status codes, schemas, and matches exported openapi.json', async () => {
+      const res = await request(app.getHttpServer())
+        .get('/api/docs-json')
+        .expect(200);
+
+      const doc = res.body as {
+        paths: Record<
+          string,
+          Record<
+            string,
+            {
+              responses: Record<string, unknown>;
+              security?: Array<Record<string, unknown>>;
+            }
+          >
+        >;
+        components: {
+          schemas: Record<string, unknown>;
+        };
+      };
+
+      const expectedVideoOperations: Array<{
+        path: string;
+        method: 'get' | 'post';
+        statuses: string[];
+        authenticated: boolean;
+      }> = [
+        {
+          path: '/videos/uploads/init',
+          method: 'post',
+          statuses: ['201', '400', '401', '404', '503'],
+          authenticated: true,
+        },
+        {
+          path: '/videos/{id}/uploads/parts',
+          method: 'post',
+          statuses: ['200', '400', '401', '403', '404', '409'],
+          authenticated: true,
+        },
+        {
+          path: '/videos/{id}/uploads/parts',
+          method: 'get',
+          statuses: ['200', '400', '401', '403', '404', '409'],
+          authenticated: true,
+        },
+        {
+          path: '/videos/{id}/uploads/complete',
+          method: 'post',
+          statuses: ['202', '400', '401', '403', '404', '409'],
+          authenticated: true,
+        },
+        {
+          path: '/videos/{id}/uploads/abort',
+          method: 'post',
+          statuses: ['204', '400', '401', '403', '404', '409'],
+          authenticated: true,
+        },
+        {
+          path: '/videos/{id}/status',
+          method: 'get',
+          statuses: ['200', '400', '401', '403', '404'],
+          authenticated: true,
+        },
+        {
+          path: '/videos/{shortCode}',
+          method: 'get',
+          statuses: ['200', '404', '409'],
+          authenticated: false,
+        },
+        {
+          path: '/videos/{shortCode}/stream',
+          method: 'get',
+          statuses: ['200', '206', '404', '409', '416'],
+          authenticated: false,
+        },
+        {
+          path: '/videos/{shortCode}/download',
+          method: 'get',
+          statuses: ['200', '404', '409'],
+          authenticated: false,
+        },
+        {
+          path: '/videos/{shortCode}/thumbnail',
+          method: 'get',
+          statuses: ['200', '404', '409'],
+          authenticated: false,
+        },
+      ];
+
+      for (const expected of expectedVideoOperations) {
+        const operation = doc.paths[expected.path]?.[expected.method];
+        expect(operation).toBeDefined();
+        for (const status of expected.statuses) {
+          expect(operation.responses[status]).toBeDefined();
+        }
+        if (expected.authenticated) {
+          expect(operation.security).toEqual([{ 'access-token': [] }]);
+        } else {
+          expect(operation.security).toBeUndefined();
+        }
+      }
+
+      const expectedSchemas = [
+        'ApiErrorEnvelope',
+        'InitiateUploadDto',
+        'InitiateUploadResponseDto',
+        'PresignPartDto',
+        'PresignPartResponseDto',
+        'ListUploadPartsResponseDto',
+        'CompleteUploadDto',
+        'CompleteUploadResponseDto',
+        'VideoStatusResponseDto',
+        'PublicVideoResponseDto',
+      ];
+      for (const schemaName of expectedSchemas) {
+        expect(doc.components.schemas[schemaName]).toBeDefined();
+      }
+
+      const exportedPath = join(__dirname, '..', 'openapi.json');
+      const exportedSpec = JSON.parse(
+        readFileSync(exportedPath, 'utf8'),
+      ) as unknown;
+      expect(exportedSpec).toEqual(doc);
     });
 
     it('GET /api/docs-yaml returns 200 with YAML content', async () => {

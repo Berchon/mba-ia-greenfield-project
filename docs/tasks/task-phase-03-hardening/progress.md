@@ -1,7 +1,7 @@
 # task-phase-03-hardening — Progress
 
 **Status:** in_progress
-**SIs:** 7/9 completed
+**SIs:** 8/9 completed
 
 ### SI-1 — Harden `video-worker` bootstrap entrypoint, container healthcheck, and core infra defaults
 - **Status:** completed
@@ -62,9 +62,12 @@
   - Independent review executed with `gemini-4-neon-medium` (`APPROVED` on Round 1, `Findings: None`).
 
 ### SI-8 — Add real `FfmpegService` integration tests, range/stream edge-case coverage, HTTP-hardening E2E, and OpenAPI E2E alignment
-- **Status:** pending
-- **Tests:** pending
-- **Observations:** none
+- **Status:** completed
+- **Tests:** 59 passing (SI-8: 5 suites — `ffmpeg.service.integration-spec.ts`, `range-parser.util.spec.ts`, `stream-response.util.spec.ts`, `videos-hardening.e2e-spec.ts`, `swagger.e2e-spec.ts`); full suite: 52/52 suites (424 tests) unit+integration, 7/7 suites (79 tests) e2e, `openapi:export` exit 0 (zero drift), `tsc --noEmit` exit 0, `lint` exit 0
+- **Observations:**
+  - `ffmpeg.service.integration-spec.ts` exercises real container `ffprobe`/`ffmpeg` and real MinIO internal presigned GET URLs (`lavfi` landscape `1600x900` → `1280x720`, vertical `1080x1920` → `405x720`, small `640x360` without upscaling, corrupt bytes with `?[redacted]` query credential stripping, and HTTP 404).
+  - `swagger.e2e-spec.ts` now uses `buildSwaggerDocument(app)` directly, verifies all 10 `/videos/*` OpenAPI operations/status codes/schemas (including `ApiErrorEnvelope`), and asserts strict equality with `nestjs-project/openapi.json`.
+  - Independent review executed with `gemini-4-neon-high` (`APPROVED` on Round 1; 2 non-blocking minor notes on `videos-hardening.e2e-spec.ts` wildcard `MINIO_API_CORS_ALLOW_ORIGIN=*` handling and optional `afterAll` table cleanup).
 
 ### SI-9 — Synchronize repository documentation, deployment notes, and testing guide
 - **Status:** pending
