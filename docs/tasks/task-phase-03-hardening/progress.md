@@ -1,7 +1,7 @@
 # task-phase-03-hardening — Progress
 
 **Status:** in_progress
-**SIs:** 5/9 completed
+**SIs:** 6/9 completed
 
 ### SI-1 — Harden `video-worker` bootstrap entrypoint, container healthcheck, and core infra defaults
 - **Status:** completed
@@ -46,9 +46,12 @@
   - Independent review executed with `gemini-4-neon-high` (`APPROVED` on Round 1; 1 non-blocking minor note about `app.close()` ordering if a teardown assertion ever throws).
 
 ### SI-6 — Build real 10 GiB non-blocking upload proof script and Makefile target
-- **Status:** pending
-- **Tests:** pending
-- **Observations:** none
+- **Status:** completed
+- **Tests:** 9 passing (SI-6: `node --test scripts/manual-flows/lib/padded-mp4.test.ts`); live proofs: `PROOF_SIZE_BYTES=12582912 make flow-video-large` (11/11 steps, 8.2s), `PROOF_SIMULATE_FAILURE_AFTER_PART=1` mid-upload cleanup verification (zero residue, non-zero exit), default 10 GiB `make flow-video-large` (11/11 steps, 26.4s, 160 × 64 MiB parts, 529.5 MiB/s, `httpProbes=48` / 0 failures / p95 5.9ms / max 15.0ms, `nestjs-api` RSS delta +5.9 MiB, host peak RSS 113.6 MiB, real `video-worker` `READY` in 516ms, zero residue)
+- **Observations:**
+  - `generateFastStartBaseMp4` muxes the tiny ~102 KiB H.264 fast-start head in RAM-backed `/dev/shm` (0 bytes written to host disk, falling back to `nestjs-api` container `/tmp` if `/dev/shm` or host `ffmpeg` is unavailable) and verifies `moov` precedes `mdat` with no `size=0` open-ended boxes before appending the 16-byte 64-bit `free` box header.
+  - `resolveAdaptivePartSizeBytes` defaults to `64 MiB` for large uploads (`160` parts at `10 GiB`) and automatically adapts to `5 MiB` for reduced smoke sizes (`5 MiB < PROOF_SIZE_BYTES <= 64 MiB`) so mid-upload `GET /videos/:id/uploads/parts` resume is always exercised.
+  - Independent review executed with `gemini-4-neon-high` (`APPROVED` on Round 1, `Findings: None`).
 
 ### SI-7 — Rename `videos.module` integration test and expand unit tests for storage config, video utilities, exceptions, and 10 GiB DTO boundaries
 - **Status:** pending

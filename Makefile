@@ -10,7 +10,7 @@ MINIO_UI_URL := http://localhost:9001
 
 .PHONY: help env install infra up up-backend up-frontend down restart status \
 	migrate seed logs-api logs-worker logs-web test test-backend test-frontend \
-	flows flow-auth flow-reset flow-video-happy flow-video-errors
+	flows flow-auth flow-reset flow-video-happy flow-video-errors flow-video-large
 
 help: ## Show available targets
 	@echo "StreamTube — Development Commands"
@@ -181,6 +181,9 @@ flow-video-happy: ## Run manual API flow 03 (video upload, worker & playback)
 
 flow-video-errors: ## Run manual API flow 04 (video validation, abort & worker failure)
 	@node scripts/manual-flows/04-video-failures-and-abort.ts
+
+flow-video-large: ## Run manual API flow 05 (real 10 GiB non-blocking upload proof)
+	@node scripts/manual-flows/05-video-large-upload-proof.ts
 
 flows: ## Run all manual API flows sequentially with rate-limit cooldown
 	@node scripts/manual-flows/run-all.ts
