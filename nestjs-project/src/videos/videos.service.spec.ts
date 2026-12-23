@@ -678,6 +678,27 @@ describe('VideosService', () => {
           $metadata: { httpStatusCode: 403 },
         }),
       ],
+      [
+        '408 request timeout',
+        Object.assign(new Error('RequestTimeout'), {
+          name: 'RequestTimeout',
+          $metadata: { httpStatusCode: 408 },
+        }),
+      ],
+      [
+        '429 rate-limited throttling error',
+        Object.assign(new Error('TooManyRequests'), {
+          name: 'TooManyRequests',
+          $metadata: { httpStatusCode: 429 },
+        }),
+      ],
+      [
+        '404 NoSuchBucket misconfiguration',
+        Object.assign(new Error('NoSuchBucket'), {
+          name: 'NoSuchBucket',
+          $metadata: { httpStatusCode: 404 },
+        }),
+      ],
       ['network error', new Error('connect ECONNREFUSED')],
     ])(
       'rethrows non-client storage errors (%s) without mapping to UploadCompletionFailedException',

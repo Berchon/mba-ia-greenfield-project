@@ -77,6 +77,8 @@ const CLIENT_S3_COMPLETION_ERROR_CODES = new Set([
   'InvalidDigest',
   'MissingContentLength',
 ]);
+const NON_CLIENT_S3_COMPLETION_ERROR_CODES = new Set(['NoSuchBucket']);
+const NON_CLIENT_S3_COMPLETION_STATUS_CODES = new Set([401, 403, 408, 429]);
 
 interface PgDriverError {
   code?: string;
@@ -145,6 +147,9 @@ function isInvalidRangeError(err: unknown): boolean {
 
 function isClientS3CompletionError(err: unknown): boolean {
   const code = getS3ErrorCode(err);
+  if (code && NON_CLIENT_S3_COMPLETION_ERROR_CODES.has(code)) {
+    return false;
+  }
   if (code && CLIENT_S3_COMPLETION_ERROR_CODES.has(code)) {
     return true;
   }
@@ -153,8 +158,7 @@ function isClientS3CompletionError(err: unknown): boolean {
     typeof status === 'number' &&
     status >= 400 &&
     status < 500 &&
-    status !== 401 &&
-    status !== 403
+    !NON_CLIENT_S3_COMPLETION_STATUS_CODES.has(status)
   );
 }
 
