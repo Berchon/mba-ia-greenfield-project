@@ -103,6 +103,16 @@ describe('envValidationSchema — Storage and Queue', () => {
     expect(value.FFMPEG_TIMEOUT_MS).toBe(60000);
   });
 
+  it('should accept and trim a custom BULLMQ_PREFIX and reject whitespace-only values', () => {
+    const valid = validate({ BULLMQ_PREFIX: '  bull-staging  ' });
+    expect(valid.error).toBeUndefined();
+    expect((valid.value as ValidatedEnv).BULLMQ_PREFIX).toBe('bull-staging');
+
+    const blank = validate({ BULLMQ_PREFIX: '   ' });
+    expect(blank.error).toBeDefined();
+    expect(blank.error!.message).toContain('BULLMQ_PREFIX');
+  });
+
   it('should reject missing required storage credentials', () => {
     const result = validate({
       STORAGE_ACCESS_KEY: undefined,
