@@ -25,6 +25,7 @@ import { Video } from '../videos/entities/video.entity';
 import { generateShortCode } from '../videos/short-code.util';
 import { VideoStatus } from '../videos/video-status.enum';
 import { FfmpegService } from './ffmpeg.service';
+import { VideoProcessingProcessor } from './video-processing.processor';
 import { WorkerModule } from './worker.module';
 
 const execFileAsync = promisify(execFile);
@@ -73,6 +74,26 @@ async function readStreamToBuffer(
   return Buffer.concat(chunks);
 }
 
+async function probeImageDimensions(
+  storageService: StorageService,
+  bucket: string,
+  key: string,
+): Promise<{ width: number; height: number }> {
+  const { url } = await storageService.getInternalPresignedGetUrl({
+    bucket,
+    key,
+  });
+  const { stdout } = await execFileAsync(
+    'ffprobe',
+    ['-v', 'error', '-print_format', 'json', '-show_streams', url],
+    { timeout: 10000 },
+  );
+  const parsed = JSON.parse(stdout) as {
+    streams: { width: number; height: number }[];
+  };
+  return parsed.streams[0];
+}
+
 describe('VideoProcessingProcessor + FfmpegService (integration — PostgreSQL, MinIO, Redis, FFmpeg)', () => {
   let moduleRef: TestingModule;
   let dataSource: DataSource;
@@ -82,6 +103,7 @@ describe('VideoProcessingProcessor + FfmpegService (integration — PostgreSQL, 
   let storageService: StorageService;
   let videoQueueService: VideoQueueService;
   let ffmpegService: FfmpegService;
+  let processor: VideoProcessingProcessor;
   let queue: Queue<ProcessVideoJobData>;
   let queueEvents: QueueEvents;
   let originalBullmqPrefix: string | undefined;
@@ -153,6 +175,7 @@ describe('VideoProcessingProcessor + FfmpegService (integration — PostgreSQL, 
     storageService = moduleRef.get(StorageService);
     videoQueueService = moduleRef.get(VideoQueueService);
     ffmpegService = moduleRef.get(FfmpegService);
+    processor = moduleRef.get(VideoProcessingProcessor);
     queue = moduleRef.get<Queue<ProcessVideoJobData>>(
       getQueueToken(VIDEO_PROCESSING_QUEUE),
     );
@@ -181,6 +204,9 @@ describe('VideoProcessingProcessor + FfmpegService (integration — PostgreSQL, 
   afterAll(async () => {
     if (queueEvents) {
       await queueEvents.close();
+    }
+    if (processor) {
+      await processor.worker.close().catch(() => undefined);
     }
     if (queue) {
       await queue.obliterate({ force: true }).catch(() => undefined);
@@ -240,22 +266,15 @@ describe('VideoProcessingProcessor + FfmpegService (integration — PostgreSQL, 
     expect(thumbBytes[0]).toBe(0xff);
     expect(thumbBytes[1]).toBe(0xd8);
 
-    const { url: thumbUrl } = await storageService.getInternalPresignedGetUrl({
-      bucket: thumbnailsBucket,
-      key: expectedThumbKey,
-    });
-    const { stdout } = await execFileAsync(
-      'ffprobe',
-      ['-v', 'error', '-print_format', 'json', '-show_streams', thumbUrl],
-      { timeout: 10000 },
+    const thumbMeta = await probeImageDimensions(
+      storageService,
+      thumbnailsBucket,
+      expectedThumbKey,
     );
-    const thumbMeta = JSON.parse(stdout) as {
-      streams: { width: number; height: number }[];
-    };
-    expect(thumbMeta.streams[0].width).toBeLessThanOrEqual(1280);
-    expect(thumbMeta.streams[0].height).toBeLessThanOrEqual(720);
-    expect(thumbMeta.streams[0].width).toBe(1280);
-    expect(thumbMeta.streams[0].height).toBe(720);
+    expect(thumbMeta.width).toBeLessThanOrEqual(1280);
+    expect(thumbMeta.height).toBeLessThanOrEqual(720);
+    expect(thumbMeta.width).toBe(1280);
+    expect(thumbMeta.height).toBe(720);
   }, 30000);
 
   it('processes a short video (<5s) using min(5, duration * 0.1) without upscaling thumbnail', async () => {
@@ -299,6 +318,14 @@ describe('VideoProcessingProcessor + FfmpegService (integration — PostgreSQL, 
     const thumbBytes = await readStreamToBuffer(thumbStream.body);
     expect(thumbBytes[0]).toBe(0xff);
     expect(thumbBytes[1]).toBe(0xd8);
+
+    const thumbMeta = await probeImageDimensions(
+      storageService,
+      thumbnailsBucket,
+      expectedThumbKey,
+    );
+    expect(thumbMeta.width).toBe(640);
+    expect(thumbMeta.height).toBe(360);
   }, 30000);
 
   it('transitions a corrupt non-video payload to FAILED on the first attempt without retrying', async () => {
