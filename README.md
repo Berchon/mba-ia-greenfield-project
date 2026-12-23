@@ -45,9 +45,9 @@ O projeto é um monorepo baseado em containers Docker. Cada subprojeto sobe sua 
 - **API** (NestJS 11) — regras de negócio, autenticação (JWT + refresh token rotation), envio de e-mails e acesso ao banco.
 - **Database** (PostgreSQL 17) — usuários, canais e tokens de autenticação.
 - **Email Service** (Mailpit) — captura os e-mails transacionais (confirmação de conta e recuperação de senha) em uma UI local.
-- **Video Worker** (FFmpeg) — processamento de vídeos *(planejado — Fase 03)*.
-- **Object Storage** (S3/MinIO) — arquivos de vídeo e thumbnails *(planejado — Fase 03)*.
-- **Message Queue** — fila de processamento de vídeos *(planejado — Fase 03)*.
+- **Video Worker** (NestJS standalone + FFmpeg) — processamento assíncrono de vídeos e reconciliação periódica em background (`video-processing` e `video-maintenance`, com healthcheck de container).
+- **Object Storage** (S3/MinIO) — buckets `videos` e `thumbnails`, URLs pré-assinadas unificadas via `http://minio.localhost:9000` e CORS configurado via `MINIO_API_CORS_ALLOW_ORIGIN`.
+- **Message Queue** (Redis 7 + BullMQ) — filas `video-processing` e `video-maintenance` com `--appendonly yes --maxmemory-policy noeviction`.
 
 O diagrama de arquitetura completo (C4) está em `docs/diagrams/software-arch.mermaid`.
 
@@ -79,8 +79,23 @@ Serviços disponíveis:
 |---------|-------------|
 | API NestJS | http://localhost:3000 |
 | PostgreSQL | `localhost:5432` (db/user/senha: `streamtube`) |
+| Redis | `localhost:6379` (AOF + `noeviction`) |
+| MinIO (S3 API) | http://minio.localhost:9000 (alias de rede para host e containers) |
+| MinIO (Console UI) | http://localhost:9001 |
 | Mailpit (UI de e-mails) | http://localhost:8025 |
 | Swagger (opcional) | http://localhost:3000/api/docs — habilite com `SWAGGER_ENABLED=true` |
+
+> **Endpoint unificado do MinIO (`minio.localhost`):** o `nestjs-project/.env.example` define `STORAGE_PUBLIC_ENDPOINT=http://minio.localhost:9000`, e o `compose.yaml` expõe `minio.localhost` como alias de rede do serviço `minio`. Isso permite que URLs pré-assinadas geradas pela API sejam acessíveis tanto do host/navegador quanto de dentro dos containers com a mesma assinatura SigV4. Em distribuições Linux legadas cujo `/etc/hosts` ou resolver systemd-resolved não resolva `*.localhost` automaticamente para loopback, adicione `127.0.0.1 minio.localhost` ao `/etc/hosts`.
+
+#### Verificação de saúde do `video-worker`
+
+O serviço `video-worker` sobe automaticamente com `docker compose up -d` e expõe um healthcheck baseado em heartbeat (`/tmp/worker-health`, validando PID vivo e atualização recente):
+
+```bash
+cd nestjs-project
+docker compose ps video-worker
+docker compose exec video-worker cat /tmp/worker-health
+```
 
 ### 2. Frontend (Next.js)
 
@@ -111,6 +126,15 @@ docker compose exec nestjs-api npm run test:cov       # cobertura
 ```
 
 Sufixos: `*.spec.ts` (unitário), `*.integration-spec.ts` (integração com banco real), `*.e2e-spec.ts` (end-to-end). Testes de integração/e2e rodam com `--runInBand`.
+
+### Prova real de upload não-bloqueante de 10 GiB (Fase 03)
+
+Na raiz do repositório, é possível executar a prova ponta a ponta de upload multipart direto ao MinIO (160 partes de 64 MiB por padrão) com sondagens HTTP concorrentes e processamento real pelo `video-worker`:
+
+```bash
+make flow-video-large                                # prova completa de 10 GiB
+PROOF_SIZE_BYTES=12582912 make flow-video-large      # smoke test reduzido (12 MiB)
+```
 
 ### Frontend (Vitest + Playwright)
 
@@ -195,7 +219,7 @@ green-field-ia-project/
 |------|-----------|--------|
 | **01** | Configuração Base do Projeto | ✅ Concluída |
 | **02** | Cadastro, Login e Gerenciamento de Conta | ✅ Concluída |
-| **03** | Upload e Processamento de Vídeos | ⏳ Planejada |
+| **03** | Upload e Processamento de Vídeos | ✅ Concluída (backend + hardening; UI pendente) |
 | **04** | Gerenciamento de Vídeos e Canal | ⏳ Planejada |
 | **05** | Página de Visualização do Vídeo | ⏳ Planejada |
 | **06** | Interações Sociais (Likes, Comentários, Inscrições) | ⏳ Planejada |

@@ -1,7 +1,7 @@
 # task-phase-03-hardening — Progress
 
 **Status:** in_progress
-**SIs:** 8/9 completed
+**SIs:** 9/9 completed
 
 ### SI-1 — Harden `video-worker` bootstrap entrypoint, container healthcheck, and core infra defaults
 - **Status:** completed
@@ -70,6 +70,9 @@
   - Independent review executed with `gemini-4-neon-high` (`APPROVED` on Round 1; 2 non-blocking minor notes on `videos-hardening.e2e-spec.ts` wildcard `MINIO_API_CORS_ALLOW_ORIGIN=*` handling and optional `afterAll` table cleanup).
 
 ### SI-9 — Synchronize repository documentation, deployment notes, and testing guide
-- **Status:** pending
-- **Tests:** pending
-- **Observations:** none
+- **Status:** completed
+- **Tests:** no tests (documentation synchronization only; `python3 .agents/scripts/sync-from-claude.py --check` → `IN SYNC: 17 rules and 6 pipeline agents match .claude/.`)
+- **Observations:**
+  - Updated `README.md`, `CLAUDE.md`, `nestjs-project/CLAUDE.md`, `docs/deployment-notes.md`, and `.claude/skills/testing-guide-nestjs-project/SKILL.md` to match the hardened Phase 03 infrastructure, `video-maintenance` queue, `VideoReconcilerService`, `RECONCILE_*` defaults, `minio.localhost` + `MINIO_API_CORS_ALLOW_ORIGIN`, Redis `noeviction`, `video-worker` healthcheck, `make flow-video-large`, and BullMQ/FFmpeg test isolation patterns.
+  - Independent review executed with `Gemini Helium (High)` (`APPROVED` on Round 2 after resolving Round 1 findings: `VideoMaintenanceScheduler` upserts or skips registration rather than removing, distinguished scheduler ID `video-reconcile` from job name `reconcile-videos`, and clarified endpoint provenance between `.env.example`, Joi defaults, and `compose.yaml`).
+  - Pre-existing unrelated `README.md` sections (e.g., older Phase 02 directory tree and integration-test prose) were noted by the reviewer as optional `MINOR` items and kept out of SI-9 scope.
