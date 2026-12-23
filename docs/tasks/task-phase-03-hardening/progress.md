@@ -1,7 +1,7 @@
 # task-phase-03-hardening — Progress
 
 **Status:** in_progress
-**SIs:** 6/9 completed
+**SIs:** 7/9 completed
 
 ### SI-1 — Harden `video-worker` bootstrap entrypoint, container healthcheck, and core infra defaults
 - **Status:** completed
@@ -54,9 +54,12 @@
   - Independent review executed with `gemini-4-neon-high` (`APPROVED` on Round 1, `Findings: None`).
 
 ### SI-7 — Rename `videos.module` integration test and expand unit tests for storage config, video utilities, exceptions, and 10 GiB DTO boundaries
-- **Status:** pending
-- **Tests:** pending
-- **Observations:** none
+- **Status:** completed
+- **Tests:** 43 passing (SI-7: 5 suites — `videos.module.integration-spec.ts`, `storage.config.spec.ts`, `video-filename.util.spec.ts`, `video.exceptions.spec.ts`, `initiate-upload.dto.spec.ts`); full suite: 51/51 suites (404 tests) unit+integration, `tsc --noEmit` exit 0, `lint` exit 0
+- **Observations:**
+  - Zero Phase 03 real-DB specs remain under `*.spec.ts`; pre-existing Phase 01/02 files `auth.module.spec.ts`, `channels.module.spec.ts`, and `users.module.spec.ts` still import `createTestDataSource` (out of SI-7 scope, tracked as follow-up).
+  - Updated `STORAGE_PUBLIC_ENDPOINT` inside `videos.module.integration-spec.ts` to `http://minio.localhost:9000` to align with `SI-2`.
+  - Independent review executed with `gemini-4-neon-medium` (`APPROVED` on Round 1, `Findings: None`).
 
 ### SI-8 — Add real `FfmpegService` integration tests, range/stream edge-case coverage, HTTP-hardening E2E, and OpenAPI E2E alignment
 - **Status:** pending
