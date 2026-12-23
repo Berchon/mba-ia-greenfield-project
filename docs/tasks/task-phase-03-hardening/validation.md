@@ -1,11 +1,11 @@
 ---
 kind: task
 name: task-phase-03-hardening
-status: dirty
+status: clean
 issue_count: 0
 sources_mtime:
-  docs/tasks/task-phase-03-hardening/context.md: "2026-12-23T05:57:40-03:00"
-  docs/decisions/technical-decisions-phase-03-hardening.md: "2026-12-23T05:42:33-03:00"
+  docs/tasks/task-phase-03-hardening/context.md: "2026-12-23T16:43:37-03:00"
+  docs/decisions/technical-decisions-phase-03-hardening.md: "2026-12-23T16:39:15-03:00"
 issues:
   - id: OQ-1
     status: resolved
