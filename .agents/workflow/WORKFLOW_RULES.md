@@ -43,14 +43,14 @@ Model selection and the live model inventory are shown **only** when the user in
 
 1. **Read-only `next-task` flow:**
    - Activate `.agents/skills/next-task/SKILL.md`.
-   - Detect the exact next stage or `SI-NN.x` from repository artifacts (never guess):
-     - No `docs/decisions/technical-decisions-phase-NN-*.md` → **Stage 1 — Research** (`/research phase NN`)
-     - Decisions exist, no `docs/phases/phase-NN-*/context.md` → **Stage 2 — Planning (`plan-context`)** (`/plan-context NN`)
-     - `context.md` exists, no `validation.md` → **Stage 2 — Planning (`plan-validate`)** (`/plan-validate NN`)
-     - `validation.md` exists with `status: dirty` → **Stage 2 — Planning (`plan-resolve`)** (`/plan-resolve NN`, then re-validate)
-     - `validation.md` is `status: clean`, no `phase-NN-*.md` → **Stage 2 — Planning (`plan-build`)** (`/plan-build NN`)
-     - `phase-NN-*.md` exists, no `progress.md` or pending `SI-NN.x` → **Stage 3 — Implementation** (`/implement SI-NN.x`)
-     - All `SI-NN.x` complete → **Stage 4 — Closing** (Docker DoD, `CLAUDE.md`, `ACCEPTANCE_CHECKLIST.md`)
+   - Detect the exact next stage or pending SI from repository artifacts (never guess) — supports both **Phase Mode** (`docs/phases/phase-NN-*`, e.g., `/plan-context NN`) and **Task Mode** (`docs/tasks/task-<slug>/` + ad-hoc `docs/decisions/technical-decisions-<slug>.md`, e.g., `/next-task <slug>` or auto-detected active incomplete task):
+     - No decisions doc (`technical-decisions-*.md`) and no `context.md` → **Stage 1 — Research** (`/research phase NN` or `/research "<task scope>"`)
+     - Decisions exist, no `context.md` → **Stage 2 — Planning (`plan-context`)** (`/plan-context NN` or `/plan-context <slug>`)
+     - `context.md` exists, no `validation.md` → **Stage 2 — Planning (`plan-validate`)** (`/plan-validate NN` or `/plan-validate <slug>`)
+     - `validation.md` exists with `status: dirty` → **Stage 2 — Planning (`plan-resolve`)** (`/plan-resolve NN` or `/plan-resolve <slug>`, then re-validate)
+     - `validation.md` is `status: clean`, no plan doc (`phase-NN-*.md` / `task-<slug>.md`) → **Stage 2 — Planning (`plan-build`)** (`/plan-build NN` or `/plan-build <slug>`)
+     - Plan doc exists, no `progress.md` or pending SI → **Stage 3 — Implementation** (`/implement SI-NN.x` or `/implement <slug>`)
+     - All SIs complete → **Stage 4 — Closing** (Docker DoD, docs, `ACCEPTANCE_CHECKLIST.md`)
    - **Never modify files, create branches, or execute the detected stage.** Only report state, display the tables below, print the exact command to run next, and STOP for human confirmation.
 2. **Dynamic model resolution (never hardcode):**
    - Run `agy models` dynamically with `BypassSandbox: true` (inside the standard sandbox it fails with `read-only file system` on `~/.gemini/antigravity-cli/installation_id`). Never guess or invent model IDs.
