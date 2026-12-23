@@ -1,6 +1,6 @@
 # task-phase-03-hardening — Progress
 
-**Status:** in_progress
+**Status:** completed
 **SIs:** 9/9 completed
 
 ### SI-1 — Harden `video-worker` bootstrap entrypoint, container healthcheck, and core infra defaults
@@ -76,3 +76,25 @@
   - Updated `README.md`, `CLAUDE.md`, `nestjs-project/CLAUDE.md`, `docs/deployment-notes.md`, and `.claude/skills/testing-guide-nestjs-project/SKILL.md` to match the hardened Phase 03 infrastructure, `video-maintenance` queue, `VideoReconcilerService`, `RECONCILE_*` defaults, `minio.localhost` + `MINIO_API_CORS_ALLOW_ORIGIN`, Redis `noeviction`, `video-worker` healthcheck, `make flow-video-large`, and BullMQ/FFmpeg test isolation patterns.
   - Independent review executed with `Gemini Helium (High)` (`APPROVED` on Round 2 after resolving Round 1 findings: `VideoMaintenanceScheduler` upserts or skips registration rather than removing, distinguished scheduler ID `video-reconcile` from job name `reconcile-videos`, and clarified endpoint provenance between `.env.example`, Joi defaults, and `compose.yaml`).
   - Pre-existing unrelated `README.md` sections (e.g., older Phase 02 directory tree and integration-test prose) were noted by the reviewer as optional `MINOR` items and kept out of SI-9 scope.
+
+### Stage 4 — Closing
+- **Status:** completed
+- **Docker & Definition of Done (inside `nestjs-api` container):**
+  - `npm test -- --runInBand`: 52/52 suites passed, 424/424 tests passed (`16.608 s`).
+  - `npm run test:e2e`: 7/7 suites passed, 79/79 tests passed (`14.442 s` — `auth`, `videos-pipeline`, `videos-uploads`, `videos-hardening`, `videos-playback`, `swagger`, `app`).
+  - `npx tsc --noEmit`: exit `0`.
+  - `npm run lint`: exit `0`.
+  - `npm run build`: exit `0`.
+  - `npm run openapi:export`: exit `0` with zero working-tree drift against `nestjs-project/openapi.json`.
+  - Host helper test (`node --test scripts/manual-flows/lib/padded-mp4.test.ts`): 9/9 tests passed.
+- **Container Healthchecks & Runtime Verification:**
+  - `docker compose -f nestjs-project/compose.yaml ps -a`: `db`, `redis`, `minio`, `mailpit`, and `video-worker` (restarted on final code) all `Up (healthy)`; `minio-init` `Exited (0)`; `nestjs-api` `Up`.
+  - Readiness & config probes: `pg_isready -U streamtube` (`accepting connections`), `redis-cli PING` (`PONG`), `redis-cli CONFIG GET maxmemory-policy` (`noeviction`), `redis-cli CONFIG GET appendonly` (`yes`), `mc ready local` (`The cluster 'local' is ready`), and `/tmp/worker-health` fresh PID/timestamp heartbeat active.
+  - Restarted `video-worker` cleanly processed `SIGTERM`, registered job scheduler `"video-reconcile"` on `"video-maintenance"` every `300000ms`, bound `"video-processing"` with concurrency `2`, and created `bull:video-maintenance:repeat:video-reconcile` in Redis.
+- **Governance, Sync & Acceptance Checklist Audit:**
+  - `python3 .agents/scripts/sync-from-claude.py --check`: exit `0` (`IN SYNC: 17 rules and 6 pipeline agents match .claude/.`).
+  - Verified `AGENTS.md` and `GEMINI.md` symlinks point to `CLAUDE.md` at repo root, `nestjs-project/`, and `next-frontend/`.
+  - Audited `.agents/workflow/ACCEPTANCE_CHECKLIST.md` Part A (Universal Phase Criteria & Disqualification Checks) and Part B (Phase 03 `INSTRUCTIONS.md` Criteria & Disqualification Checks): all criteria verified passing; Git Flow clean (`main` untouched at `8459b2f`; `feature/phase-03-hardening` branched from `dev` `e10714a` with 9 atomic SI commits).
+- **Non-blocking Follow-up Notes:**
+  - Local dev Redis retains lightweight `bull-test-*:video-maintenance:*` metadata/repeat keys from test suites that only obliterate `video-processing` (zero `video-processing` leakage and zero impact on the live `bull:*` namespace).
+  - Pre-existing Phase 01/02 items logged in SI-1/SI-7/SI-9 (`database.config.ts:4` fallback outside Joi validation, `auth/channels/users.module.spec.ts` suffix, and unrelated older `README.md` sections) remain out of scope for `task-phase-03-hardening`.
