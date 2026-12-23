@@ -1,7 +1,7 @@
 # phase-03-videos — Progress
 
-**Status:** in_progress
-**SIs:** 6/7 completed
+**Status:** completed
+**SIs:** 7/7 completed
 
 ### SI-03.1 — Set Up Infrastructure, Environment Config, and Dependencies
 - **Status:** completed
@@ -64,6 +64,10 @@
   - **Independent reviewer verdicts:** Round 1 (`claude-sonnet-5-5-high`) returned `APPROVED` (`0 BLOCKING / 0 MAJOR / 5 MINOR`). After resolving `MINOR-2` (`BULLMQ_PREFIX` isolation) and `MINOR-3` (`stop_grace_period: 35s`), Round 2 (`gemini-4-neon-high`, isolated read-only `reviewer` subagent due to third-party 5h quota limit on Claude) returned `APPROVED` (`0 BLOCKING / 0 MAJOR / 3 MINOR`).
 
 ### SI-03.7 — Implement Video Metadata, Byte-Range Streaming, Download, and Thumbnail Endpoints
-- **Status:** pending
-- **Tests:** pending
-- **Observations:** none
+- **Status:** completed
+- **Tests:** `range-parser.util.spec.ts`, `stream-response.util.spec.ts`, `domain-exception.filter.spec.ts`, `videos.service.spec.ts`, `openapi-export.integration-spec.ts`, `videos-playback.e2e-spec.ts` passing (full suite: 40/40 suites, 314/314 tests; e2e: 4/4 suites, 59/59 tests; `tsc --noEmit`, `build`, & `lint` exit 0)
+- **Observations:**
+  - **Shared utilities extracted:** Extracted `sanitizeBaseFileName`, `deriveVideoExtension`, `deriveTitleFromFileName`, and RFC 6266/5987 `buildContentDispositionAttachment` into `nestjs-project/src/videos/video-filename.util.ts`; extracted stream piping, `res.on('close')` socket cleanup, and pre-header error header-stripping into `nestjs-project/src/videos/stream-response.util.ts` (keeping `VideosController` thin and testable without controller unit tests).
+  - **E2E sequential execution:** Added `--runInBand` to `test:e2e` in `nestjs-project/package.json` (matching `nestjs-project/CLAUDE.md`) so `auth.e2e-spec.ts` and `videos-playback.e2e-spec.ts` do not run `cleanAllTables` concurrently against the shared PostgreSQL instance.
+  - **OpenAPI export parity:** Added explicit `@ApiProperty` / `@ApiPropertyOptional` decorators (reusing `videos.constants.ts` bounds) on `InitiateUploadDto`, `PresignPartDto`, and `CompleteUploadDto` so `npm run openapi:export` under `ts-node` emits populated Phase 03 schemas in `nestjs-project/openapi.json`; `openapi-export.integration-spec.ts` now asserts all 10 `/videos/*` endpoints, populated schemas, and exact parity with the committed `openapi.json`.
+  - **Independent reviewer verdicts (`Gemini Neon (High)`, read-only):** Round 1 returned `CHANGES_REQUESTED` (`0 BLOCKING / 1 MAJOR / 3 MINOR`) identifying stale media/cache headers on pre-header stream errors (`MAJOR-1`) and pure non-Latin filename fallback coverage (`MINOR-2`). Both resolved (`stream-response.util.ts` + `stream-response.util.spec.ts` + non-Latin unit test); Round 2 returned `APPROVED` (`0 BLOCKING / 0 MAJOR / 2 MINOR` non-blocking notes: pragmatic `@ApiProperty` until CLI metadata is wired into `openapi:export`, and nullable `durationSeconds`/`width`/`height` matching the TypeORM entity under `strictNullChecks`).

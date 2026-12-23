@@ -144,3 +144,47 @@ export class VideoStatusResponseDto {
   @ApiProperty({ format: 'date-time', example: '2026-12-21T12:00:00.000Z' })
   updatedAt: string;
 }
+
+export class PublicVideoResponseDto {
+  @ApiProperty({
+    format: 'uuid',
+    example: '550e8400-e29b-41d4-a716-446655440000',
+  })
+  id: string;
+
+  @ApiProperty({ example: 'dQw4w9WgXcQ' })
+  shortCode: string;
+
+  @ApiProperty({ example: 'Demo Video' })
+  title: string;
+
+  @ApiProperty({ enum: [VideoStatus.READY], example: VideoStatus.READY })
+  status: VideoStatus.READY;
+
+  @ApiProperty({ example: 'video/mp4' })
+  mimeType: string;
+
+  @ApiProperty({ example: 1048576 })
+  fileSize: number;
+
+  @ApiProperty({ type: Number, nullable: true, example: 120.5 })
+  durationSeconds: number | null;
+
+  @ApiProperty({ type: Number, nullable: true, example: 1920 })
+  width: number | null;
+
+  @ApiProperty({ type: Number, nullable: true, example: 1080 })
+  height: number | null;
+
+  @ApiProperty({ example: '/videos/dQw4w9WgXcQ/thumbnail' })
+  thumbnailUrl: string;
+
+  @ApiProperty({ example: '/videos/dQw4w9WgXcQ/stream' })
+  streamUrl: string;
+
+  @ApiProperty({ example: '/videos/dQw4w9WgXcQ/download' })
+  downloadUrl: string;
+
+  @ApiProperty({ format: 'date-time', example: '2026-12-21T12:00:00.000Z' })
+  createdAt: string;
+}

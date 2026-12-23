@@ -1,3 +1,4 @@
+import { ApiProperty } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import {
   ArrayMaxSize,
@@ -14,19 +15,21 @@ import {
 import { MAX_MULTIPART_PARTS } from '../videos.constants';
 
 export class UploadPartInputDto {
-  /**
-   * 1-based multipart chunk index.
-   * @example 1
-   */
+  @ApiProperty({
+    description: '1-based multipart chunk index.',
+    example: 1,
+    minimum: 1,
+    maximum: MAX_MULTIPART_PARTS,
+  })
   @IsInt()
   @Min(1)
   @Max(MAX_MULTIPART_PARTS)
   partNumber: number;
 
-  /**
-   * ETag returned by S3/MinIO when uploading this part.
-   * @example '"d41d8cd98f00b204e9800998ecf8427e"'
-   */
+  @ApiProperty({
+    description: 'ETag returned by S3/MinIO when uploading this part.',
+    example: '"d41d8cd98f00b204e9800998ecf8427e"',
+  })
   @Transform(({ value }: { value: unknown }): unknown =>
     typeof value === 'string' ? value.trim() : value,
   )
@@ -36,9 +39,12 @@ export class UploadPartInputDto {
 }
 
 export class CompleteUploadDto {
-  /**
-   * Uploaded multipart parts with distinct partNumber values.
-   */
+  @ApiProperty({
+    description: 'Uploaded multipart parts with distinct partNumber values.',
+    type: [UploadPartInputDto],
+    minItems: 1,
+    maxItems: MAX_MULTIPART_PARTS,
+  })
   @IsArray()
   @ArrayMinSize(1)
   @ArrayMaxSize(MAX_MULTIPART_PARTS)

@@ -1,3 +1,4 @@
+import { Readable } from 'node:stream';
 import { Test } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { QueryFailedError, UpdateQueryBuilder } from 'typeorm';
@@ -10,10 +11,13 @@ import { Video } from './entities/video.entity';
 import {
   ChannelNotFoundException,
   InvalidVideoStatusException,
+  RangeNotSatisfiableException,
   ShortCodeGenerationFailedException,
+  ThumbnailNotFoundException,
   UploadCompletionFailedException,
   VideoAccessDeniedException,
   VideoNotFoundException,
+  VideoNotReadyException,
 } from './exceptions/video.exceptions';
 import { VideoStatus } from './video-status.enum';
 import {
@@ -42,6 +46,7 @@ interface MockStorageService {
   completeMultipartUpload: jest.Mock;
   abortMultipartUpload: jest.Mock;
   headObject: jest.Mock;
+  getObjectStream: jest.Mock;
   deleteObject: jest.Mock;
 }
 
@@ -143,6 +148,7 @@ describe('VideosService', () => {
             completeMultipartUpload: jest.fn(),
             abortMultipartUpload: jest.fn().mockResolvedValue(undefined),
             headObject: jest.fn(),
+            getObjectStream: jest.fn(),
             deleteObject: jest.fn().mockResolvedValue(undefined),
           },
         },
@@ -1053,5 +1059,388 @@ describe('VideosService', () => {
       expect(result.streamUrl).toBeNull();
       expect(result.downloadUrl).toBeNull();
     });
+  });
+
+  describe('getPublicVideoByShortCode', () => {
+    it('returns public metadata and playback URLs for a READY video', async () => {
+      const video = makeVideo({
+        status: VideoStatus.READY,
+        upload_id: null,
+        duration_seconds: 120.5,
+        width: 1920,
+        height: 1080,
+        thumbnail_key: '11111111/33333333/thumbnail.jpg',
+      });
+      videoRepository.findOneBy.mockResolvedValue(video);
+
+      const result = await service.getPublicVideoByShortCode(video.short_code);
+
+      expect(videoRepository.findOneBy).toHaveBeenCalledWith({
+        short_code: video.short_code,
+      });
+      expect(result).toEqual({
+        id: video.id,
+        shortCode: video.short_code,
+        title: video.title,
+        status: VideoStatus.READY,
+        mimeType: video.mime_type,
+        fileSize: video.file_size,
+        durationSeconds: 120.5,
+        width: 1920,
+        height: 1080,
+        thumbnailUrl: `/videos/${video.short_code}/thumbnail`,
+        streamUrl: `/videos/${video.short_code}/stream`,
+        downloadUrl: `/videos/${video.short_code}/download`,
+        createdAt: '2026-01-01T10:00:00.000Z',
+      });
+    });
+
+    it('throws VideoNotFoundException when shortCode does not exist', async () => {
+      videoRepository.findOneBy.mockResolvedValue(null);
+
+      await expect(
+        service.getPublicVideoByShortCode('nonexistent'),
+      ).rejects.toThrow(VideoNotFoundException);
+    });
+
+    it.each([VideoStatus.DRAFT, VideoStatus.PROCESSING, VideoStatus.FAILED])(
+      'throws VideoNotReadyException when video status is %s',
+      async (status) => {
+        videoRepository.findOneBy.mockResolvedValue(makeVideo({ status }));
+
+        await expect(
+          service.getPublicVideoByShortCode('AbCdEfGhIjK'),
+        ).rejects.toThrow(VideoNotReadyException);
+      },
+    );
+  });
+
+  describe('getVideoStream', () => {
+    it('returns 206 partial stream when Range header is provided', async () => {
+      const video = makeVideo({
+        status: VideoStatus.READY,
+        file_size: 4096,
+      });
+      const fakeBody = Readable.from([Buffer.alloc(1024)]);
+      videoRepository.findOneBy.mockResolvedValue(video);
+      storageService.getObjectStream.mockResolvedValue({
+        body: fakeBody,
+        contentLength: 1024,
+        contentRange: 'bytes 0-1023/4096',
+      });
+
+      const result = await service.getVideoStream(
+        video.short_code,
+        'bytes=0-1023',
+      );
+
+      expect(storageService.getObjectStream).toHaveBeenCalledWith({
+        bucket: 'videos',
+        key: video.storage_key,
+        range: 'bytes=0-1023',
+      });
+      expect(result).toEqual({
+        statusCode: 206,
+        body: fakeBody,
+        contentType: 'video/mp4',
+        contentLength: 1024,
+        contentRange: 'bytes 0-1023/4096',
+      });
+    });
+
+    it('returns 200 full stream when Range header is omitted', async () => {
+      const video = makeVideo({
+        status: VideoStatus.READY,
+        file_size: 4096,
+      });
+      const fakeBody = Readable.from([Buffer.alloc(4096)]);
+      videoRepository.findOneBy.mockResolvedValue(video);
+      storageService.getObjectStream.mockResolvedValue({
+        body: fakeBody,
+        contentLength: 4096,
+      });
+
+      const result = await service.getVideoStream(video.short_code);
+
+      expect(storageService.getObjectStream).toHaveBeenCalledWith({
+        bucket: 'videos',
+        key: video.storage_key,
+      });
+      expect(result).toEqual({
+        statusCode: 200,
+        body: fakeBody,
+        contentType: 'video/mp4',
+        contentLength: 4096,
+      });
+    });
+
+    it('throws RangeNotSatisfiableException without calling storage on invalid Range', async () => {
+      const video = makeVideo({
+        status: VideoStatus.READY,
+        file_size: 4096,
+      });
+      videoRepository.findOneBy.mockResolvedValue(video);
+
+      await expect(
+        service.getVideoStream(video.short_code, 'bytes=5000-6000'),
+      ).rejects.toThrow(RangeNotSatisfiableException);
+      expect(storageService.getObjectStream).not.toHaveBeenCalled();
+    });
+
+    it('maps S3 InvalidRange error to RangeNotSatisfiableException', async () => {
+      const video = makeVideo({
+        status: VideoStatus.READY,
+        file_size: 4096,
+      });
+      videoRepository.findOneBy.mockResolvedValue(video);
+      storageService.getObjectStream.mockRejectedValue(
+        Object.assign(new Error('InvalidRange'), {
+          name: 'InvalidRange',
+          $metadata: { httpStatusCode: 416 },
+        }),
+      );
+
+      await expect(
+        service.getVideoStream(video.short_code, 'bytes=0-1023'),
+      ).rejects.toThrow(RangeNotSatisfiableException);
+    });
+
+    it('maps S3 NoSuchKey error to VideoNotFoundException', async () => {
+      const video = makeVideo({
+        status: VideoStatus.READY,
+        file_size: 4096,
+      });
+      videoRepository.findOneBy.mockResolvedValue(video);
+      storageService.getObjectStream.mockRejectedValue(
+        Object.assign(new Error('NoSuchKey'), {
+          name: 'NoSuchKey',
+          $metadata: { httpStatusCode: 404 },
+        }),
+      );
+
+      await expect(service.getVideoStream(video.short_code)).rejects.toThrow(
+        VideoNotFoundException,
+      );
+    });
+
+    it('throws VideoNotFoundException for unknown shortCode', async () => {
+      videoRepository.findOneBy.mockResolvedValue(null);
+
+      await expect(service.getVideoStream('missing')).rejects.toThrow(
+        VideoNotFoundException,
+      );
+    });
+
+    it.each([VideoStatus.DRAFT, VideoStatus.PROCESSING, VideoStatus.FAILED])(
+      'throws VideoNotReadyException when video status is %s',
+      async (status) => {
+        videoRepository.findOneBy.mockResolvedValue(makeVideo({ status }));
+
+        await expect(
+          service.getVideoStream('AbCdEfGhIjK', 'bytes=0-10'),
+        ).rejects.toThrow(VideoNotReadyException);
+      },
+    );
+  });
+
+  describe('getVideoDownload', () => {
+    it('returns stream and sanitized Content-Disposition for clean ASCII filename', async () => {
+      const video = makeVideo({
+        status: VideoStatus.READY,
+        original_filename: 'demo.mp4',
+        file_size: 4096,
+      });
+      const fakeBody = Readable.from([Buffer.alloc(4096)]);
+      videoRepository.findOneBy.mockResolvedValue(video);
+      storageService.getObjectStream.mockResolvedValue({
+        body: fakeBody,
+        contentLength: 4096,
+      });
+
+      const result = await service.getVideoDownload(video.short_code);
+
+      expect(result).toEqual({
+        body: fakeBody,
+        contentType: 'video/mp4',
+        contentLength: 4096,
+        contentDisposition: 'attachment; filename="demo.mp4"',
+      });
+    });
+
+    it('sanitizes path traversal, quotes, semicolons, and control chars in Content-Disposition', async () => {
+      const video = makeVideo({
+        status: VideoStatus.READY,
+        original_filename: '../../evil\\dir/my"clip;\r\n.mp4',
+        file_size: 4096,
+      });
+      videoRepository.findOneBy.mockResolvedValue(video);
+      storageService.getObjectStream.mockResolvedValue({
+        body: Readable.from([Buffer.alloc(1)]),
+        contentLength: 4096,
+      });
+
+      const result = await service.getVideoDownload(video.short_code);
+
+      expect(result.contentDisposition).toBe(
+        'attachment; filename="myclip.mp4"',
+      );
+      expect(result.contentDisposition).not.toMatch(/[\r\n]/);
+    });
+
+    it('includes RFC 5987 filename* parameter for Unicode filenames alongside ASCII fallback', async () => {
+      const video = makeVideo({
+        status: VideoStatus.READY,
+        original_filename: 'vídeo incrível.mp4',
+        file_size: 4096,
+      });
+      videoRepository.findOneBy.mockResolvedValue(video);
+      storageService.getObjectStream.mockResolvedValue({
+        body: Readable.from([Buffer.alloc(1)]),
+        contentLength: 4096,
+      });
+
+      const result = await service.getVideoDownload(video.short_code);
+
+      expect(result.contentDisposition).toBe(
+        `attachment; filename="video incrivel.mp4"; filename*=UTF-8''v%C3%ADdeo%20incr%C3%ADvel.mp4`,
+      );
+    });
+
+    it('falls back to default ASCII filename while preserving RFC 5987 filename* for non-Latin filenames', async () => {
+      const video = makeVideo({
+        status: VideoStatus.READY,
+        original_filename: '動画.mp4',
+        mime_type: 'video/mp4',
+        file_size: 4096,
+      });
+      videoRepository.findOneBy.mockResolvedValue(video);
+      storageService.getObjectStream.mockResolvedValue({
+        body: Readable.from([Buffer.alloc(1)]),
+        contentLength: 4096,
+      });
+
+      const result = await service.getVideoDownload(video.short_code);
+
+      expect(result.contentDisposition).toBe(
+        `attachment; filename="video.mp4"; filename*=UTF-8''%E5%8B%95%E7%94%BB.mp4`,
+      );
+    });
+
+    it('falls back to default filename when original_filename sanitizes to empty', async () => {
+      const video = makeVideo({
+        status: VideoStatus.READY,
+        original_filename: '../../../',
+        mime_type: 'video/webm',
+        file_size: 4096,
+      });
+      videoRepository.findOneBy.mockResolvedValue(video);
+      storageService.getObjectStream.mockResolvedValue({
+        body: Readable.from([Buffer.alloc(1)]),
+        contentLength: 4096,
+      });
+
+      const result = await service.getVideoDownload(video.short_code);
+
+      expect(result.contentDisposition).toBe(
+        'attachment; filename="video.webm"',
+      );
+    });
+
+    it('throws VideoNotFoundException when shortCode does not exist', async () => {
+      videoRepository.findOneBy.mockResolvedValue(null);
+
+      await expect(service.getVideoDownload('missing')).rejects.toThrow(
+        VideoNotFoundException,
+      );
+    });
+
+    it.each([VideoStatus.DRAFT, VideoStatus.PROCESSING, VideoStatus.FAILED])(
+      'throws VideoNotReadyException when video status is %s',
+      async (status) => {
+        videoRepository.findOneBy.mockResolvedValue(makeVideo({ status }));
+
+        await expect(service.getVideoDownload('AbCdEfGhIjK')).rejects.toThrow(
+          VideoNotReadyException,
+        );
+      },
+    );
+  });
+
+  describe('getVideoThumbnail', () => {
+    it('returns JPEG stream from thumbnails bucket when READY and thumbnail_key exists', async () => {
+      const video = makeVideo({
+        status: VideoStatus.READY,
+        thumbnail_key: '11111111/33333333/thumbnail.jpg',
+      });
+      const fakeBody = Readable.from([Buffer.from([0xff, 0xd8, 0xff, 0xd9])]);
+      videoRepository.findOneBy.mockResolvedValue(video);
+      storageService.getObjectStream.mockResolvedValue({
+        body: fakeBody,
+        contentLength: 4,
+        contentType: 'image/jpeg',
+      });
+
+      const result = await service.getVideoThumbnail(video.short_code);
+
+      expect(storageService.getObjectStream).toHaveBeenCalledWith({
+        bucket: 'thumbnails',
+        key: video.thumbnail_key,
+      });
+      expect(result).toEqual({
+        body: fakeBody,
+        contentType: 'image/jpeg',
+        contentLength: 4,
+      });
+    });
+
+    it('throws ThumbnailNotFoundException when READY video has null thumbnail_key', async () => {
+      const video = makeVideo({
+        status: VideoStatus.READY,
+        thumbnail_key: null,
+      });
+      videoRepository.findOneBy.mockResolvedValue(video);
+
+      await expect(service.getVideoThumbnail(video.short_code)).rejects.toThrow(
+        ThumbnailNotFoundException,
+      );
+      expect(storageService.getObjectStream).not.toHaveBeenCalled();
+    });
+
+    it('maps S3 NoSuchKey error to ThumbnailNotFoundException', async () => {
+      const video = makeVideo({
+        status: VideoStatus.READY,
+        thumbnail_key: '11111111/33333333/thumbnail.jpg',
+      });
+      videoRepository.findOneBy.mockResolvedValue(video);
+      storageService.getObjectStream.mockRejectedValue(
+        Object.assign(new Error('NoSuchKey'), {
+          name: 'NoSuchKey',
+          $metadata: { httpStatusCode: 404 },
+        }),
+      );
+
+      await expect(service.getVideoThumbnail(video.short_code)).rejects.toThrow(
+        ThumbnailNotFoundException,
+      );
+    });
+
+    it('throws VideoNotFoundException when shortCode does not exist', async () => {
+      videoRepository.findOneBy.mockResolvedValue(null);
+
+      await expect(service.getVideoThumbnail('missing')).rejects.toThrow(
+        VideoNotFoundException,
+      );
+    });
+
+    it.each([VideoStatus.DRAFT, VideoStatus.PROCESSING, VideoStatus.FAILED])(
+      'throws VideoNotReadyException when video status is %s',
+      async (status) => {
+        videoRepository.findOneBy.mockResolvedValue(makeVideo({ status }));
+
+        await expect(service.getVideoThumbnail('AbCdEfGhIjK')).rejects.toThrow(
+          VideoNotReadyException,
+        );
+      },
+    );
   });
 });

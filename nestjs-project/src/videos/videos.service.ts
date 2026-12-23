@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { Readable } from 'node:stream';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import type { ConfigType } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -16,38 +17,57 @@ import {
   InitiateUploadResponseDto,
   ListUploadPartsResponseDto,
   PresignPartResponseDto,
+  PublicVideoResponseDto,
   VideoStatusResponseDto,
 } from './dto/video-responses.dto';
 import { Video } from './entities/video.entity';
 import {
   ChannelNotFoundException,
   InvalidVideoStatusException,
+  RangeNotSatisfiableException,
   ShortCodeGenerationFailedException,
+  ThumbnailNotFoundException,
   UploadCompletionFailedException,
   VideoAccessDeniedException,
   VideoNotFoundException,
+  VideoNotReadyException,
 } from './exceptions/video.exceptions';
+import { parseByteRange } from './range-parser.util';
 import { generateShortCode } from './short-code.util';
+import {
+  buildContentDispositionAttachment,
+  deriveTitleFromFileName,
+  deriveVideoExtension,
+} from './video-filename.util';
 import { VideoStatus } from './video-status.enum';
 import {
-  type AllowedVideoMimeType,
-  DEFAULT_UNTITLED_VIDEO_TITLE,
   MAX_MULTIPART_PARTS,
-  MAX_TITLE_LENGTH,
   MAX_VIDEO_FILE_SIZE_BYTES,
-  MIME_TYPE_DEFAULT_EXTENSION,
   SHORT_CODE_MAX_RETRIES,
 } from './videos.constants';
 
+export interface VideoStreamResult {
+  statusCode: 200 | 206;
+  body: Readable;
+  contentType: string;
+  contentLength: number;
+  contentRange?: string;
+}
+
+export interface VideoDownloadResult {
+  body: Readable;
+  contentType: string;
+  contentLength: number;
+  contentDisposition: string;
+}
+
+export interface VideoThumbnailResult {
+  body: Readable;
+  contentType: string;
+  contentLength?: number;
+}
+
 const PG_UNIQUE_VIOLATION = '23505';
-const ALLOWED_VIDEO_EXTENSIONS = new Set([
-  'mp4',
-  'm4v',
-  'webm',
-  'mov',
-  'qt',
-  'mkv',
-]);
 const CLIENT_S3_COMPLETION_ERROR_CODES = new Set([
   'InvalidPart',
   'InvalidPartOrder',
@@ -70,40 +90,6 @@ interface S3ErrorShape {
   $metadata?: {
     httpStatusCode?: number;
   };
-}
-
-function sanitizeBaseFileName(fileName: string): string {
-  const normalized = fileName.replace(/\\/g, '/');
-  const segments = normalized
-    .split('/')
-    .map((segment) => segment.trim())
-    .filter(
-      (segment) => segment.length > 0 && segment !== '.' && segment !== '..',
-    );
-  return segments.length > 0 ? segments[segments.length - 1] : '';
-}
-
-function deriveVideoExtension(
-  fileName: string,
-  mimeType: AllowedVideoMimeType,
-): string {
-  const baseName = sanitizeBaseFileName(fileName);
-  const lastDot = baseName.lastIndexOf('.');
-  if (lastDot > 0 && lastDot < baseName.length - 1) {
-    const ext = baseName.slice(lastDot + 1).toLowerCase();
-    if (ALLOWED_VIDEO_EXTENSIONS.has(ext)) {
-      return ext;
-    }
-  }
-  return MIME_TYPE_DEFAULT_EXTENSION[mimeType];
-}
-
-function deriveTitleFromFileName(fileName: string): string {
-  const baseName = sanitizeBaseFileName(fileName);
-  const lastDot = baseName.lastIndexOf('.');
-  const stem = (lastDot > 0 ? baseName.slice(0, lastDot) : baseName).trim();
-  const truncated = stem.slice(0, MAX_TITLE_LENGTH).trim();
-  return truncated.length > 0 ? truncated : DEFAULT_UNTITLED_VIDEO_TITLE;
 }
 
 function isPgUniqueViolationOnShortCode(err: unknown): boolean {
@@ -149,6 +135,12 @@ function isObjectNotFoundError(err: unknown): boolean {
   const code = getS3ErrorCode(err);
   const status = getS3HttpStatusCode(err);
   return code === 'NotFound' || code === 'NoSuchKey' || status === 404;
+}
+
+function isInvalidRangeError(err: unknown): boolean {
+  const code = getS3ErrorCode(err);
+  const status = getS3HttpStatusCode(err);
+  return code === 'InvalidRange' || status === 416;
 }
 
 function isClientS3CompletionError(err: unknown): boolean {
@@ -516,6 +508,140 @@ export class VideosService {
       createdAt: video.created_at.toISOString(),
       updatedAt: video.updated_at.toISOString(),
     };
+  }
+
+  async getPublicVideoByShortCode(
+    shortCode: string,
+  ): Promise<PublicVideoResponseDto> {
+    const video = await this.findReadyVideoByShortCode(shortCode);
+
+    return {
+      id: video.id,
+      shortCode: video.short_code,
+      title: video.title,
+      status: VideoStatus.READY,
+      mimeType: video.mime_type,
+      fileSize: video.file_size,
+      durationSeconds: video.duration_seconds,
+      width: video.width,
+      height: video.height,
+      thumbnailUrl: `/videos/${video.short_code}/thumbnail`,
+      streamUrl: `/videos/${video.short_code}/stream`,
+      downloadUrl: `/videos/${video.short_code}/download`,
+      createdAt: video.created_at.toISOString(),
+    };
+  }
+
+  async getVideoStream(
+    shortCode: string,
+    rangeHeader?: string,
+  ): Promise<VideoStreamResult> {
+    const video = await this.findReadyVideoByShortCode(shortCode);
+    const totalSize = video.file_size;
+    const parsed =
+      rangeHeader !== undefined
+        ? parseByteRange(
+            rangeHeader,
+            totalSize,
+            this.storageCfg.streamChunkBytes,
+          )
+        : undefined;
+
+    try {
+      const objectStream = await this.storageService.getObjectStream({
+        bucket: this.storageCfg.videosBucket,
+        key: video.storage_key,
+        ...(parsed ? { range: parsed.s3Range } : {}),
+      });
+
+      return parsed
+        ? {
+            statusCode: 206,
+            body: objectStream.body,
+            contentType: video.mime_type,
+            contentLength: objectStream.contentLength ?? parsed.chunkLength,
+            contentRange: parsed.contentRange,
+          }
+        : {
+            statusCode: 200,
+            body: objectStream.body,
+            contentType: video.mime_type,
+            contentLength: objectStream.contentLength ?? totalSize,
+          };
+    } catch (err) {
+      if (parsed && isInvalidRangeError(err)) {
+        throw new RangeNotSatisfiableException(totalSize);
+      }
+      if (isObjectNotFoundError(err)) {
+        throw new VideoNotFoundException();
+      }
+      throw err;
+    }
+  }
+
+  async getVideoDownload(shortCode: string): Promise<VideoDownloadResult> {
+    const video = await this.findReadyVideoByShortCode(shortCode);
+
+    try {
+      const objectStream = await this.storageService.getObjectStream({
+        bucket: this.storageCfg.videosBucket,
+        key: video.storage_key,
+      });
+
+      return {
+        body: objectStream.body,
+        contentType: video.mime_type,
+        contentLength: objectStream.contentLength ?? video.file_size,
+        contentDisposition: buildContentDispositionAttachment(
+          video.original_filename,
+          video.mime_type,
+        ),
+      };
+    } catch (err) {
+      if (isObjectNotFoundError(err)) {
+        throw new VideoNotFoundException();
+      }
+      throw err;
+    }
+  }
+
+  async getVideoThumbnail(shortCode: string): Promise<VideoThumbnailResult> {
+    const video = await this.findReadyVideoByShortCode(shortCode);
+
+    if (!video.thumbnail_key) {
+      throw new ThumbnailNotFoundException();
+    }
+
+    try {
+      const objectStream = await this.storageService.getObjectStream({
+        bucket: this.storageCfg.thumbnailsBucket,
+        key: video.thumbnail_key,
+      });
+
+      return {
+        body: objectStream.body,
+        contentType: 'image/jpeg',
+        contentLength: objectStream.contentLength,
+      };
+    } catch (err) {
+      if (isObjectNotFoundError(err)) {
+        throw new ThumbnailNotFoundException();
+      }
+      throw err;
+    }
+  }
+
+  private async findReadyVideoByShortCode(shortCode: string): Promise<Video> {
+    const video = await this.videoRepository.findOneBy({
+      short_code: shortCode,
+    });
+    if (!video) {
+      throw new VideoNotFoundException();
+    }
+    if (video.status !== VideoStatus.READY) {
+      throw new VideoNotReadyException();
+    }
+    return video;
   }
 
   private assertActiveDraftUpload(video: Video, action: string): string {

@@ -1,11 +1,14 @@
+import { ApiProperty } from '@nestjs/swagger';
 import { IsInt, Max, Min } from 'class-validator';
 import { MAX_MULTIPART_PARTS } from '../videos.constants';
 
 export class PresignPartDto {
-  /**
-   * 1-based multipart chunk index.
-   * @example 1
-   */
+  @ApiProperty({
+    description: '1-based multipart chunk index.',
+    example: 1,
+    minimum: 1,
+    maximum: MAX_MULTIPART_PARTS,
+  })
   @IsInt()
   @Min(1)
   @Max(MAX_MULTIPART_PARTS)

@@ -47,8 +47,15 @@ export class UploadCompletionFailedException extends DomainException {
 }
 
 export class RangeNotSatisfiableException extends DomainException {
-  constructor(message = 'Requested byte range is not satisfiable') {
-    super('RANGE_NOT_SATISFIABLE', 416, message);
+  constructor(
+    totalSize?: number,
+    message = 'Requested byte range is not satisfiable',
+  ) {
+    const headers =
+      totalSize !== undefined
+        ? { 'Content-Range': `bytes */${totalSize}` }
+        : undefined;
+    super('RANGE_NOT_SATISFIABLE', 416, message, headers);
   }
 }
 
