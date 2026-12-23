@@ -76,13 +76,18 @@
 - **Status:** completed (pending final independent review and human merge approval)
 - **Documentation & Governance:**
   - Updated root `CLAUDE.md` and `nestjs-project/CLAUDE.md` to document implemented Phase 03 modules (`storage`, `queue`, `videos`, `worker`), all 10 `/videos/*` endpoints, environment variables, Docker Compose services (`redis`, `minio`, `minio-init`, `video-worker`), and Jest ESM / `BULLMQ_PREFIX` isolation notes (`AGENTS.md` and `GEMINI.md` symlinks verified intact across root, `nestjs-project/`, and `next-frontend/`).
-  - Updated `docs/deployment-notes.md` with browser-facing `STORAGE_PUBLIC_ENDPOINT` & bucket CORS policy, Redis `noeviction`/persistence, Express JSON body limit for large multipart completions, standalone `video-worker` deployment/graceful shutdown, and stale `DRAFT` row cleanup guidance.
+  - Updated `docs/deployment-notes.md` with browser-facing `STORAGE_PUBLIC_ENDPOINT` & bucket CORS policy, Redis `noeviction`/persistence, reverse-proxy `1 MB` JSON body limit matching `main.ts`'s `1mb` Express JSON parser, standalone `video-worker` deployment/graceful shutdown, and stale `DRAFT` row cleanup guidance.
+  - Updated `docs/diagrams/software-arch.mermaid` (`Message Queue`: `TBD` → `Redis / BullMQ`) and fixed shell-safe quoting of `MAIL_FROM` in `nestjs-project/.env.example`.
   - Verified Antigravity sync: `python3 .agents/scripts/sync-from-claude.py --check` exited `0` (`IN SYNC: 17 rules and 6 pipeline agents match .claude/.`).
+- **Post-Closing Hardening & E2E Completion:**
+  - Hardened S3 completion error classification in `VideosService` to exclude `408`, `429`, `NoSuchBucket`, and AWS S3 `RequestTimeout` from `400 UPLOAD_COMPLETION_FAILED` mapping; asserted DB `delete`-before-S3 `deleteObject` call order in `abortUpload` unit tests; trimmed `BULLMQ_PREFIX` in `queue.config.ts` with dedicated unit (`queue.config.spec.ts`) and validation tests; hardened `video-processing.processor.integration-spec.ts` to close `processor.worker` before `queue.obliterate({ force: true })` and assert non-upscaled `640x360` thumbnail dimensions on `<5s` videos; raised Express JSON body limit to `1mb` in `src/main.ts`.
+  - Implemented `nestjs-project/test/videos-uploads.e2e-spec.ts` covering all 8 scenarios (`1.1`–`4.1`) from `nestjs-project/specs/videos-uploads.plan.md` against real Compose PostgreSQL, MinIO, and Redis (`BULLMQ_PREFIX` isolated with `queue.obliterate({ force: true })`).
 - **Docker & Definition of Done (inside `nestjs-api` container):**
   - `docker compose -f nestjs-project/compose.yaml ps -a`: `db`, `redis`, `minio`, `mailpit` Up (`healthy`); `minio-init` Exited (`0`); `nestjs-api` and `video-worker` Up (worker bound to `"video-processing"` with concurrency `2`).
-  - Readiness probes: `pg_isready` (`accepting connections`), `redis-cli ping` (`PONG`), `mc ready local` (`The cluster 'local' is ready`).
-  - `npm test -- --runInBand`: 40/40 suites passed, 314/314 tests passed.
-  - `npm run test:e2e`: 4/4 suites passed, 59/59 tests passed.
+  - Readiness probes: `pg_isready` (`accepting connections`), `redis-cli ping` (`PONG`), `mc ready local` (`The cluster 'local' is ready`); `redis-cli KEYS "bull-test-*"` empty (zero leaked test keys).
+  - `npm test -- --runInBand`: 41/41 suites passed, 322/322 tests passed.
+  - `npm run test:e2e`: 5/5 suites passed, 67/67 tests passed (`auth`, `videos-uploads`, `videos-playback`, `swagger`, `app`).
   - `npx tsc --noEmit`: exit `0`.
+  - `npm run build`: exit `0`.
   - `npm run lint`: exit `0`.
-- **Acceptance Checklist Audit:** All items in `.agents/workflow/ACCEPTANCE_CHECKLIST.md` Part A (Universal Phase Criteria & Disqualification Checks) and Part B (Phase 03 `INSTRUCTIONS.md` Criteria & Disqualification Checks) verified passing against repository artifacts, code, Compose services, and Git Flow (`main` untouched at `8459b2f`).
+- **Acceptance Checklist Audit:** All items in `.agents/workflow/ACCEPTANCE_CHECKLIST.md` Part A (Universal Phase Criteria & Disqualification Checks) and Part B (Phase 03 `INSTRUCTIONS.md` Criteria & Disqualification Checks) verified passing against repository artifacts, code, Compose services, live migrations, OpenAPI export, and Git Flow (`main` untouched at `8459b2f`).
