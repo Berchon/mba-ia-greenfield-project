@@ -1,7 +1,7 @@
 # task-phase-03-hardening — Progress
 
 **Status:** in_progress
-**SIs:** 1/9 completed
+**SIs:** 2/9 completed
 
 ### SI-1 — Harden `video-worker` bootstrap entrypoint, container healthcheck, and core infra defaults
 - **Status:** completed
@@ -13,9 +13,13 @@
   - Reviewer model `claude-sonnet-5-5-high` hit third-party quota (resets in ~8h57m); independent review executed with configured fallback `gemini-4-neon-high` (`APPROVED` on Round 2).
 
 ### SI-2 — Unify presigned URL reachability via `minio.localhost` and enforce S3 CORS
-- **Status:** pending
-- **Tests:** pending
-- **Observations:** none
+- **Status:** completed
+- **Tests:** 4 passing (SI-2: `storage.service.integration-spec.ts`); full suite: 42/42 suites (329 tests) unit+integration, 5/5 suites (67 tests) e2e, `tsc --noEmit` exit 0, `lint` exit 0
+- **Observations:**
+  - The pinned MinIO image lacks `grep`, and `mc admin config get local api` reports `MINIO_API_CORS_ALLOW_ORIGIN` as the `# MINIO_API_CORS_ALLOW_ORIGIN=...` env override header above the persisted `api` line (`cors_allow_origin=*`); `minio-init` validates the active override using pure POSIX `/bin/sh` (`set -ef` noglob, matching either the env override header or exact `cors_allow_origin=<value>` token).
+  - MinIO OPTIONS preflight reflects only the requested `Access-Control-Request-Method`, so `storage.service.integration-spec.ts` asserts `PUT`, `GET`, and `HEAD` preflights individually, verifies disallowed origins receive no `Access-Control-Allow-Origin`, and verifies `PUT` exposes `ETag` in `Access-Control-Expose-Headers`.
+  - Local gitignored `nestjs-project/.env` updated with `STORAGE_PUBLIC_ENDPOINT=http://minio.localhost:9000` and `MINIO_API_CORS_ALLOW_ORIGIN=http://localhost:3001,http://127.0.0.1:3001`; `minio` recreated, `minio-init` exited `0`, and `nestjs-api` restarted.
+  - Independent review executed with `gemini-4-neon-high` (`APPROVED` on Round 2 after running the full unit+integration suite and applying two defensive minor fixes: `MINIO_HOST_OVERRIDE` trim fallback and `set -ef` in `minio-init`).
 
 ### SI-3 — Register `video-maintenance` queue, reconciliation config, and BullMQ v6 job scheduler
 - **Status:** pending
