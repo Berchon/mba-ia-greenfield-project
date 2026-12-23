@@ -12,6 +12,7 @@ import { User } from '../users/entities/user.entity';
 import { Video } from '../videos/entities/video.entity';
 import { FfmpegService } from './ffmpeg.service';
 import { VideoProcessingProcessor } from './video-processing.processor';
+import { WorkerHeartbeatService } from './worker-heartbeat.service';
 
 @Module({
   imports: [
@@ -40,6 +41,6 @@ import { VideoProcessingProcessor } from './video-processing.processor';
     StorageModule,
     QueueModule,
   ],
-  providers: [FfmpegService, VideoProcessingProcessor],
+  providers: [FfmpegService, VideoProcessingProcessor, WorkerHeartbeatService],
 })
 export class WorkerModule {}

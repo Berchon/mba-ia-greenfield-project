@@ -24,10 +24,23 @@ services:
       context: .
       dockerfile: Dockerfile.dev
     init: true
+    restart: unless-stopped
     stop_grace_period: 35s
-    command: ["./node_modules/.bin/ts-node", "-r", "tsconfig-paths/register", "src/worker.ts"]
+    command: ["/bin/sh", "scripts/worker-entrypoint.sh"]
     volumes:
       - .:/home/node/app
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "const fs=require('node:fs');try{const s=JSON.parse(fs.readFileSync('/tmp/worker-health','utf8'));if(!Number.isInteger(s.pid)||s.pid<=0||typeof s.timestamp!=='number')process.exit(1);process.kill(s.pid,0);if(Date.now()-s.timestamp>35000)process.exit(1);}catch{process.exit(1);}",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
     depends_on:
       db:
         condition: service_healthy
@@ -54,7 +67,7 @@ services:
 
   redis:
     image: redis:7-alpine
-    command: ["redis-server", "--appendonly", "yes"]
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory-policy", "noeviction"]
     ports:
       - "6379:6379"
     volumes:
