@@ -16,6 +16,7 @@ import { FfmpegService } from './ffmpeg.service';
 import { VideoMaintenanceProcessor } from './video-maintenance.processor';
 import { VideoMaintenanceScheduler } from './video-maintenance.scheduler';
 import { VideoProcessingProcessor } from './video-processing.processor';
+import { VideoReconcilerService } from './video-reconciler.service';
 import { WorkerHeartbeatService } from './worker-heartbeat.service';
 import { WorkerModule } from './worker.module';
 
@@ -78,6 +79,9 @@ describe('WorkerModule', () => {
     );
     expect(moduleRef.get(VideoMaintenanceScheduler)).toBeInstanceOf(
       VideoMaintenanceScheduler,
+    );
+    expect(moduleRef.get(VideoReconcilerService)).toBeInstanceOf(
+      VideoReconcilerService,
     );
     expect(moduleRef.get(WorkerHeartbeatService)).toBeInstanceOf(
       WorkerHeartbeatService,

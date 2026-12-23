@@ -1,7 +1,7 @@
 # task-phase-03-hardening — Progress
 
 **Status:** in_progress
-**SIs:** 3/9 completed
+**SIs:** 4/9 completed
 
 ### SI-1 — Harden `video-worker` bootstrap entrypoint, container healthcheck, and core infra defaults
 - **Status:** completed
@@ -30,9 +30,12 @@
   - Independent review executed with `gemini-4-neon-high` (`APPROVED` on Round 1, `Findings: None`).
 
 ### SI-4 — Implement `VideoReconcilerService` with advisory lock, abandoned `DRAFT` cleanup, and stuck-`PROCESSING` recovery
-- **Status:** pending
-- **Tests:** pending
-- **Observations:** none
+- **Status:** completed
+- **Tests:** 29 passing (SI-4: 5 suites — `video-reconciler.service.spec.ts`, `video-reconciler.service.integration-spec.ts`, `video-maintenance.processor.spec.ts`, `video-maintenance.integration-spec.ts`, `worker.module.integration-spec.ts`); full suite: 47/47 suites (362 tests) unit+integration, 5/5 suites (67 tests) e2e, `tsc --noEmit` exit 0, `lint` exit 0
+- **Observations:**
+  - `VideoReconcilerService` acquires PostgreSQL session advisory lock `3040001` via a dedicated `QueryRunner` (`connect()` / `pg_try_advisory_lock` / `pg_advisory_unlock` / `release()` in nested `finally` blocks) with no open transaction across S3 or Redis I/O.
+  - Replaced the temporary `SI-3` `handleReconcileVideos` hook in `VideoMaintenanceProcessor` with direct delegation to `VideoReconcilerService.reconcile()`.
+  - Independent review executed with `gemini-4-neon-high` (`APPROVED` on Round 1, `Findings: None`).
 
 ### SI-5 — Add full-pipeline video E2E suite with in-process `WorkerModule` and `BULLMQ_PREFIX` isolation
 - **Status:** pending

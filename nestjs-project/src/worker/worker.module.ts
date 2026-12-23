@@ -14,6 +14,7 @@ import { FfmpegService } from './ffmpeg.service';
 import { VideoMaintenanceProcessor } from './video-maintenance.processor';
 import { VideoMaintenanceScheduler } from './video-maintenance.scheduler';
 import { VideoProcessingProcessor } from './video-processing.processor';
+import { VideoReconcilerService } from './video-reconciler.service';
 import { WorkerHeartbeatService } from './worker-heartbeat.service';
 
 @Module({
@@ -48,6 +49,7 @@ import { WorkerHeartbeatService } from './worker-heartbeat.service';
     VideoProcessingProcessor,
     VideoMaintenanceProcessor,
     VideoMaintenanceScheduler,
+    VideoReconcilerService,
     WorkerHeartbeatService,
   ],
 })

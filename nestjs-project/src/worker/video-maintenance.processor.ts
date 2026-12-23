@@ -7,6 +7,7 @@ import {
   VIDEO_MAINTENANCE_QUEUE,
 } from '../queue/queue.constants';
 import { sanitizeMediaErrorMessage } from './ffmpeg.service';
+import { VideoReconcilerService } from './video-reconciler.service';
 
 @Processor(VIDEO_MAINTENANCE_QUEUE, { concurrency: 1 })
 export class VideoMaintenanceProcessor
@@ -14,6 +15,10 @@ export class VideoMaintenanceProcessor
   implements OnApplicationShutdown
 {
   private readonly logger = new Logger(VideoMaintenanceProcessor.name);
+
+  constructor(private readonly videoReconcilerService: VideoReconcilerService) {
+    super();
+  }
 
   onApplicationShutdown(signal?: string): void {
     this.logger.log(
@@ -29,16 +34,7 @@ export class VideoMaintenanceProcessor
       return;
     }
 
-    await this.handleReconcileVideos(job);
-  }
-
-  protected async handleReconcileVideos(
-    job: Job<ReconcileVideosJobData>,
-  ): Promise<void> {
-    this.logger.debug(
-      `Received "${RECONCILE_VIDEOS_JOB}" job (id: ${job.id ?? 'unknown'})`,
-    );
-    await Promise.resolve();
+    await this.videoReconcilerService.reconcile();
   }
 
   @OnWorkerEvent('error')
