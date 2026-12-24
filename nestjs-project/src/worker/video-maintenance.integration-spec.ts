@@ -139,6 +139,9 @@ describe('VideoMaintenance scheduling (integration)', () => {
       );
       expect(otherScheduler).toBeUndefined();
     } finally {
+      await isolatedCheckQueue
+        .obliterate({ force: true })
+        .catch(() => undefined);
       await isolatedCheckQueue.close();
     }
   }, 30000);

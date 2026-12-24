@@ -10,8 +10,10 @@ import { QueueEvents, type Queue } from 'bullmq';
 import { DataSource, Repository } from 'typeorm';
 import { Channel } from '../channels/entities/channel.entity';
 import {
+  VIDEO_MAINTENANCE_QUEUE,
   VIDEO_PROCESSING_QUEUE,
   type ProcessVideoJobData,
+  type ReconcileVideosJobData,
 } from '../queue/queue.constants';
 import { VideoQueueService } from '../queue/video-queue.service';
 import {
@@ -25,6 +27,7 @@ import { Video } from '../videos/entities/video.entity';
 import { generateShortCode } from '../videos/short-code.util';
 import { VideoStatus } from '../videos/video-status.enum';
 import { FfmpegService } from './ffmpeg.service';
+import { VideoMaintenanceProcessor } from './video-maintenance.processor';
 import { VideoProcessingProcessor } from './video-processing.processor';
 import { WorkerModule } from './worker.module';
 
@@ -104,9 +107,12 @@ describe('VideoProcessingProcessor + FfmpegService (integration — PostgreSQL, 
   let videoQueueService: VideoQueueService;
   let ffmpegService: FfmpegService;
   let processor: VideoProcessingProcessor;
+  let maintenanceProcessor: VideoMaintenanceProcessor;
   let queue: Queue<ProcessVideoJobData>;
+  let maintenanceQueue: Queue<ReconcileVideosJobData>;
   let queueEvents: QueueEvents;
   let originalBullmqPrefix: string | undefined;
+  let originalReconcileEnabled: string | undefined;
   let testQueuePrefix: string;
 
   const videosBucket = process.env.STORAGE_VIDEOS_BUCKET || 'videos';
@@ -159,8 +165,10 @@ describe('VideoProcessingProcessor + FfmpegService (integration — PostgreSQL, 
 
   beforeAll(async () => {
     originalBullmqPrefix = process.env.BULLMQ_PREFIX;
+    originalReconcileEnabled = process.env.RECONCILE_ENABLED;
     testQueuePrefix = `bull-test-worker-${randomUUID().slice(0, 8)}`;
     process.env.BULLMQ_PREFIX = testQueuePrefix;
+    process.env.RECONCILE_ENABLED = 'false';
 
     moduleRef = await Test.createTestingModule({
       imports: [WorkerModule],
@@ -176,8 +184,12 @@ describe('VideoProcessingProcessor + FfmpegService (integration — PostgreSQL, 
     videoQueueService = moduleRef.get(VideoQueueService);
     ffmpegService = moduleRef.get(FfmpegService);
     processor = moduleRef.get(VideoProcessingProcessor);
+    maintenanceProcessor = moduleRef.get(VideoMaintenanceProcessor);
     queue = moduleRef.get<Queue<ProcessVideoJobData>>(
       getQueueToken(VIDEO_PROCESSING_QUEUE),
+    );
+    maintenanceQueue = moduleRef.get<Queue<ReconcileVideosJobData>>(
+      getQueueToken(VIDEO_MAINTENANCE_QUEUE),
     );
 
     queueEvents = new QueueEvents(VIDEO_PROCESSING_QUEUE, {
@@ -208,8 +220,14 @@ describe('VideoProcessingProcessor + FfmpegService (integration — PostgreSQL, 
     if (processor) {
       await processor.worker.close().catch(() => undefined);
     }
+    if (maintenanceProcessor) {
+      await maintenanceProcessor.worker.close().catch(() => undefined);
+    }
     if (queue) {
       await queue.obliterate({ force: true }).catch(() => undefined);
+    }
+    if (maintenanceQueue) {
+      await maintenanceQueue.obliterate({ force: true }).catch(() => undefined);
     }
     if (moduleRef) {
       await moduleRef.close();
@@ -218,6 +236,11 @@ describe('VideoProcessingProcessor + FfmpegService (integration — PostgreSQL, 
       delete process.env.BULLMQ_PREFIX;
     } else {
       process.env.BULLMQ_PREFIX = originalBullmqPrefix;
+    }
+    if (originalReconcileEnabled === undefined) {
+      delete process.env.RECONCILE_ENABLED;
+    } else {
+      process.env.RECONCILE_ENABLED = originalReconcileEnabled;
     }
   });
 

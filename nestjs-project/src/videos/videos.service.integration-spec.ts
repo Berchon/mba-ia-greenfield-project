@@ -13,8 +13,10 @@ import queueConfig from '../config/queue.config';
 import storageConfig from '../config/storage.config';
 import {
   PROCESS_VIDEO_JOB,
+  VIDEO_MAINTENANCE_QUEUE,
   VIDEO_PROCESSING_QUEUE,
   type ProcessVideoJobData,
+  type ReconcileVideosJobData,
 } from '../queue/queue.constants';
 import { StorageService } from '../storage/storage.service';
 import {
@@ -49,6 +51,7 @@ describe('VideosService (integration — PostgreSQL, MinIO, Redis)', () => {
   let userRepository: Repository<User>;
   let videoRepository: Repository<Video>;
   let queue: Queue<ProcessVideoJobData>;
+  let maintenanceQueue: Queue<ReconcileVideosJobData>;
   let originalBullmqPrefix: string | undefined;
 
   const videosBucket = process.env.STORAGE_VIDEOS_BUCKET || 'videos';
@@ -98,6 +101,9 @@ describe('VideosService (integration — PostgreSQL, MinIO, Redis)', () => {
     queue = moduleRef.get<Queue<ProcessVideoJobData>>(
       getQueueToken(VIDEO_PROCESSING_QUEUE),
     );
+    maintenanceQueue = moduleRef.get<Queue<ReconcileVideosJobData>>(
+      getQueueToken(VIDEO_MAINTENANCE_QUEUE),
+    );
   }, 30000);
 
   afterEach(async () => {
@@ -117,6 +123,9 @@ describe('VideosService (integration — PostgreSQL, MinIO, Redis)', () => {
   afterAll(async () => {
     if (queue) {
       await queue.obliterate({ force: true }).catch(() => undefined);
+    }
+    if (maintenanceQueue) {
+      await maintenanceQueue.obliterate({ force: true }).catch(() => undefined);
     }
     if (moduleRef) {
       await moduleRef.close();
