@@ -4,6 +4,7 @@ import { ConfigModule } from '@nestjs/config';
 import type { ConfigType } from '@nestjs/config';
 import queueConfig from '../config/queue.config';
 import {
+  VIDEO_MAINTENANCE_QUEUE,
   VIDEO_PROCESSING_DEFAULT_JOB_OPTIONS,
   VIDEO_PROCESSING_QUEUE,
 } from './queue.constants';
@@ -22,10 +23,15 @@ import { VideoQueueService } from './video-queue.service';
         prefix: config.prefix,
       }),
     }),
-    BullModule.registerQueue({
-      name: VIDEO_PROCESSING_QUEUE,
-      defaultJobOptions: VIDEO_PROCESSING_DEFAULT_JOB_OPTIONS,
-    }),
+    BullModule.registerQueue(
+      {
+        name: VIDEO_PROCESSING_QUEUE,
+        defaultJobOptions: VIDEO_PROCESSING_DEFAULT_JOB_OPTIONS,
+      },
+      {
+        name: VIDEO_MAINTENANCE_QUEUE,
+      },
+    ),
   ],
   providers: [VideoQueueService],
   exports: [VideoQueueService, BullModule],

@@ -11,6 +11,7 @@ import type {
 } from '@nestjs/bullmq';
 import queueConfig from '../config/queue.config';
 import {
+  VIDEO_MAINTENANCE_QUEUE,
   VIDEO_PROCESSING_DEFAULT_JOB_OPTIONS,
   VIDEO_PROCESSING_QUEUE,
 } from './queue.constants';
@@ -45,6 +46,8 @@ describe('QueueModule', () => {
     })
       .overrideProvider(getQueueToken(VIDEO_PROCESSING_QUEUE))
       .useValue(mockQueue)
+      .overrideProvider(getQueueToken(VIDEO_MAINTENANCE_QUEUE))
+      .useValue(mockQueue)
       .compile();
   });
 
@@ -63,6 +66,9 @@ describe('QueueModule', () => {
     const queueOptions = moduleRef.get<RegisterQueueOptions>(
       getQueueOptionsToken(VIDEO_PROCESSING_QUEUE),
     );
+    const maintenanceQueueOptions = moduleRef.get<RegisterQueueOptions>(
+      getQueueOptionsToken(VIDEO_MAINTENANCE_QUEUE),
+    );
 
     expect(videoQueueService).toBeInstanceOf(VideoQueueService);
     expect(sharedConfig.connection).toEqual({
@@ -74,5 +80,6 @@ describe('QueueModule', () => {
     expect(queueOptions.defaultJobOptions).toEqual(
       VIDEO_PROCESSING_DEFAULT_JOB_OPTIONS,
     );
+    expect(maintenanceQueueOptions.name).toBe(VIDEO_MAINTENANCE_QUEUE);
   });
 });

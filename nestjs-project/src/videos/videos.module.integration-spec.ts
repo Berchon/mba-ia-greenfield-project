@@ -25,7 +25,7 @@ describe('VideosModule', () => {
     process.env = {
       ...originalEnv,
       STORAGE_INTERNAL_ENDPOINT: 'http://minio:9000',
-      STORAGE_PUBLIC_ENDPOINT: 'http://minio:9000',
+      STORAGE_PUBLIC_ENDPOINT: 'http://minio.localhost:9000',
       STORAGE_ACCESS_KEY: 'test-access-key',
       STORAGE_SECRET_KEY: 'test-secret-key',
       STORAGE_REGION: 'us-east-1',

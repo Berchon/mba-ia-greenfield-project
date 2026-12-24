@@ -1,11 +1,13 @@
 import { Logger } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
+import { WorkerHeartbeatService } from './worker/worker-heartbeat.service';
 import { WorkerModule } from './worker/worker.module';
 
 async function bootstrap(): Promise<void> {
   const logger = new Logger('VideoWorker');
   const app = await NestFactory.createApplicationContext(WorkerModule);
-  app.enableShutdownHooks();
+  app.enableShutdownHooks([], { useProcessExit: true });
+  app.get(WorkerHeartbeatService).start();
 
   logger.log('Video processing worker started');
 }

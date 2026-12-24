@@ -1,6 +1,7 @@
 import { envValidationSchema } from './env.validation';
 
 interface ValidatedEnv {
+  DB_HOST: string;
   SWAGGER_ENABLED: string;
   STORAGE_INTERNAL_ENDPOINT: string;
   STORAGE_PUBLIC_ENDPOINT?: string;
@@ -17,6 +18,11 @@ interface ValidatedEnv {
   BULLMQ_PREFIX: string;
   WORKER_CONCURRENCY: number;
   FFMPEG_TIMEOUT_MS: number;
+  RECONCILE_ENABLED: string;
+  RECONCILE_INTERVAL_MS: number;
+  RECONCILE_DRAFT_TTL_HOURS: number;
+  RECONCILE_PROCESSING_STALE_MINUTES: number;
+  RECONCILE_BATCH_SIZE: number;
 }
 
 const requiredEnv = {
@@ -66,6 +72,7 @@ describe('envValidationSchema — Storage and Queue', () => {
     const value = result.value as ValidatedEnv;
 
     expect(result.error).toBeUndefined();
+    expect(value.DB_HOST).toBe('db');
     expect(value.STORAGE_INTERNAL_ENDPOINT).toBe('http://minio:9000');
     expect(value.STORAGE_PUBLIC_ENDPOINT).toBeUndefined();
     expect(value.STORAGE_REGION).toBe('us-east-1');
@@ -79,6 +86,11 @@ describe('envValidationSchema — Storage and Queue', () => {
     expect(value.BULLMQ_PREFIX).toBe('bull');
     expect(value.WORKER_CONCURRENCY).toBe(2);
     expect(value.FFMPEG_TIMEOUT_MS).toBe(30000);
+    expect(value.RECONCILE_ENABLED).toBe('true');
+    expect(value.RECONCILE_INTERVAL_MS).toBe(300000);
+    expect(value.RECONCILE_DRAFT_TTL_HOURS).toBe(24);
+    expect(value.RECONCILE_PROCESSING_STALE_MINUTES).toBe(15);
+    expect(value.RECONCILE_BATCH_SIZE).toBe(50);
   });
 
   it('should coerce numeric string values for storage and queue vars', () => {
@@ -152,5 +164,40 @@ describe('envValidationSchema — Storage and Queue', () => {
     expect(result.error!.message).toContain('STREAM_CHUNK_BYTES');
     expect(result.error!.message).toContain('WORKER_CONCURRENCY');
     expect(result.error!.message).toContain('FFMPEG_TIMEOUT_MS');
+  });
+
+  it('should coerce valid RECONCILE_* values and reject invalid values or non-positive bounds', () => {
+    const valid = validate({
+      RECONCILE_ENABLED: 'false',
+      RECONCILE_INTERVAL_MS: '60000',
+      RECONCILE_DRAFT_TTL_HOURS: '12',
+      RECONCILE_PROCESSING_STALE_MINUTES: '30',
+      RECONCILE_BATCH_SIZE: '100',
+    });
+    const value = valid.value as ValidatedEnv;
+
+    expect(valid.error).toBeUndefined();
+    expect(value.RECONCILE_ENABLED).toBe('false');
+    expect(value.RECONCILE_INTERVAL_MS).toBe(60000);
+    expect(value.RECONCILE_DRAFT_TTL_HOURS).toBe(12);
+    expect(value.RECONCILE_PROCESSING_STALE_MINUTES).toBe(30);
+    expect(value.RECONCILE_BATCH_SIZE).toBe(100);
+
+    const invalid = validate({
+      RECONCILE_ENABLED: 'yes',
+      RECONCILE_INTERVAL_MS: '0',
+      RECONCILE_DRAFT_TTL_HOURS: '-5',
+      RECONCILE_PROCESSING_STALE_MINUTES: '1.5',
+      RECONCILE_BATCH_SIZE: 'abc',
+    });
+
+    expect(invalid.error).toBeDefined();
+    expect(invalid.error!.message).toContain('RECONCILE_ENABLED');
+    expect(invalid.error!.message).toContain('RECONCILE_INTERVAL_MS');
+    expect(invalid.error!.message).toContain('RECONCILE_DRAFT_TTL_HOURS');
+    expect(invalid.error!.message).toContain(
+      'RECONCILE_PROCESSING_STALE_MINUTES',
+    );
+    expect(invalid.error!.message).toContain('RECONCILE_BATCH_SIZE');
   });
 });

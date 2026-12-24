@@ -28,7 +28,13 @@ NestJS's DI container makes testing natural — `Test.createTestingModule()` let
 
 **Configured dependency contracts:** When you configure a framework module (`JwtModule.register()`, `ThrottlerModule.forRoot()`, `CacheModule.register()`), that configuration is a contract. The library's tests verify its internals — they cannot verify YOUR config values. Test configured libs with real instances and test-appropriate config.
 
-**NestJS 11 + Jest 30 + ts-jest 29:** The project uses NestJS 11 with Jest 30 and ts-jest 29.2.5. Jest 30 introduces ESM-first defaults — ensure `ts-jest` transform is configured in both unit and E2E jest configs. The `@nestjs/testing` module version 11 provides `Test.createTestingModule()` with full DI support. Note that `overrideProvider()` in the test module builder is the idiomatic way to replace providers without modifying module imports.
+**NestJS 11 + Jest 30 + ts-jest 29:** The project uses NestJS 11 with Jest 30 and ts-jest 29.2.5. Jest 30 introduces ESM-first defaults — ensure `ts-jest` transform is configured in both unit and E2E jest configs. The `@nestjs/testing` module version 11 provides `Test.createTestingModule()` with full DI support. Note that `overrideProvider()` in the test module builder is the idiomatic way to replace providers without modifying module imports. `@nestjs/bullmq@12` and `@nestjs/bull-shared@12` ship ESM, so `transformIgnorePatterns` must exempt them.
+
+**BullMQ, Worker & Media Processing Isolation (Phase 03 Hardening):**
+- Never place real-DB/MinIO/FFmpeg tests in `*.spec.ts`; use `*.integration-spec.ts` (and run with `--runInBand`).
+- Integration and E2E tests that enqueue or consume BullMQ jobs **must** override `BULLMQ_PREFIX` with a unique `bull-test-*` namespace and call `queue.obliterate({ force: true })` in teardown so test jobs never leak to the live `video-worker` container.
+- When booting `WorkerModule` in integration/E2E suites that do not test the maintenance scheduler itself, set `RECONCILE_ENABLED=false` to prevent background reconciliation ticks from racing with test assertions.
+- For media services (`FfmpegService`), keep unit tests for parsing/sanitization and verify real `ffprobe`/`ffmpeg` binary behavior against internal MinIO presigned GET URLs in `*.integration-spec.ts`.
 
 ## 2. Testing Criteria
 

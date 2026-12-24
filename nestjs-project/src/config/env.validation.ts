@@ -5,7 +5,7 @@ export const envValidationSchema = Joi.object({
     .valid('development', 'production', 'test')
     .default('development'),
   PORT: Joi.number().port().default(3000),
-  DB_HOST: Joi.string().default('localhost'),
+  DB_HOST: Joi.string().default('db'),
   DB_PORT: Joi.number().default(5432),
   DB_USERNAME: Joi.string().required(),
   DB_PASSWORD: Joi.string().required(),
@@ -43,4 +43,12 @@ export const envValidationSchema = Joi.object({
   BULLMQ_PREFIX: Joi.string().trim().min(1).default('bull'),
   WORKER_CONCURRENCY: Joi.number().integer().positive().default(2),
   FFMPEG_TIMEOUT_MS: Joi.number().integer().positive().default(30000),
+  RECONCILE_ENABLED: Joi.string().valid('true', 'false').default('true'),
+  RECONCILE_INTERVAL_MS: Joi.number().integer().positive().default(300000),
+  RECONCILE_DRAFT_TTL_HOURS: Joi.number().integer().positive().default(24),
+  RECONCILE_PROCESSING_STALE_MINUTES: Joi.number()
+    .integer()
+    .positive()
+    .default(15),
+  RECONCILE_BATCH_SIZE: Joi.number().integer().positive().default(50),
 });

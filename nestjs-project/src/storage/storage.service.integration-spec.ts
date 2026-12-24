@@ -1,4 +1,4 @@
-import { ConfigModule } from '@nestjs/config';
+import { ConfigModule, type ConfigType } from '@nestjs/config';
 import { Test, TestingModule } from '@nestjs/testing';
 import { randomUUID } from 'crypto';
 import storageConfig from '../config/storage.config';
@@ -216,5 +216,127 @@ describe('StorageService (integration — MinIO)', () => {
     expect(getResponse.status).toBe(200);
     const downloaded = Buffer.from(await getResponse.arrayBuffer());
     expect(downloaded.equals(jpegBytes)).toBe(true);
+  }, 30000);
+
+  it('accepts direct SigV4 PUT and serves CORS headers on http://minio.localhost:9000', async () => {
+    const publicEndpoint = 'http://minio.localhost:9000';
+    const baseConfig = moduleRef.get<ConfigType<typeof storageConfig>>(
+      storageConfig.KEY,
+    );
+    const corsModuleRef = await Test.createTestingModule({
+      imports: [
+        ConfigModule.forRoot({
+          isGlobal: true,
+          load: [storageConfig],
+        }),
+        StorageModule,
+      ],
+    })
+      .overrideProvider(storageConfig.KEY)
+      .useValue({
+        ...baseConfig,
+        publicEndpoint,
+      })
+      .compile();
+
+    const corsStorage = corsModuleRef.get(StorageService);
+    const key = buildVideoStorageKey(randomUUID(), randomUUID(), 'mp4');
+    const configuredOrigins = (
+      process.env.MINIO_API_CORS_ALLOW_ORIGIN || 'http://localhost:3001'
+    )
+      .split(',')
+      .map((origin) => origin.trim())
+      .filter(Boolean);
+    const isWildcard = configuredOrigins.includes('*');
+    const origin =
+      configuredOrigins[0] === '*'
+        ? 'http://localhost:3001'
+        : configuredOrigins[0];
+    const isAllowedOrigin = (value: string | null) =>
+      value === origin || (isWildcard && value === '*');
+
+    let uploadId: string | undefined;
+    try {
+      const created = await corsStorage.createMultipartUpload({
+        bucket: videosBucket,
+        key,
+        contentType: 'video/mp4',
+      });
+      uploadId = created.uploadId;
+
+      const partPresign = await corsStorage.getPresignedUploadPartUrl({
+        bucket: videosBucket,
+        key,
+        uploadId,
+        partNumber: 1,
+      });
+      expect(new URL(partPresign.url).origin).toBe(publicEndpoint);
+
+      for (const method of ['PUT', 'GET', 'HEAD']) {
+        const preflight = await fetch(partPresign.url, {
+          method: 'OPTIONS',
+          headers: {
+            Origin: origin,
+            'Access-Control-Request-Method': method,
+            ...(method === 'PUT'
+              ? { 'Access-Control-Request-Headers': 'content-type' }
+              : {}),
+          },
+        });
+        expect([200, 204]).toContain(preflight.status);
+        expect(
+          isAllowedOrigin(preflight.headers.get('access-control-allow-origin')),
+        ).toBe(true);
+
+        const allowedMethods = (
+          preflight.headers.get('access-control-allow-methods') ?? ''
+        )
+          .split(',')
+          .map((value) => value.trim().toUpperCase());
+        expect(allowedMethods).toContain(method);
+      }
+
+      if (!isWildcard) {
+        const disallowedPreflight = await fetch(partPresign.url, {
+          method: 'OPTIONS',
+          headers: {
+            Origin: 'https://disallowed.example',
+            'Access-Control-Request-Method': 'PUT',
+          },
+        });
+        expect(
+          disallowedPreflight.headers.get('access-control-allow-origin'),
+        ).toBeNull();
+      }
+
+      const putResponse = await fetch(partPresign.url, {
+        method: 'PUT',
+        headers: {
+          Origin: origin,
+          'Content-Type': 'video/mp4',
+        },
+        body: Buffer.from('minio-localhost-cors-check'),
+      });
+      expect(putResponse.status).toBe(200);
+      expect(putResponse.headers.get('etag')).toBeTruthy();
+
+      expect(
+        isAllowedOrigin(putResponse.headers.get('access-control-allow-origin')),
+      ).toBe(true);
+
+      const exposedHeaders = (
+        putResponse.headers.get('access-control-expose-headers') ?? ''
+      )
+        .split(',')
+        .map((header) => header.trim().toLowerCase());
+      expect(exposedHeaders).toContain('etag');
+    } finally {
+      if (uploadId) {
+        await corsStorage
+          .abortMultipartUpload({ bucket: videosBucket, key, uploadId })
+          .catch(() => undefined);
+      }
+      await corsModuleRef.close();
+    }
   }, 30000);
 });

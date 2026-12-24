@@ -6,7 +6,8 @@ export const API_BASE_URL = (
   process.env.API_BASE_URL ?? 'http://localhost:3000'
 ).replace(/\/+$/, '');
 
-export const MINIO_HOST_OVERRIDE = process.env.MINIO_HOST_OVERRIDE ?? '127.0.0.1';
+export const MINIO_HOST_OVERRIDE =
+  process.env.MINIO_HOST_OVERRIDE?.trim() || '127.0.0.1';
 const AUTO_WAIT_RATE_LIMIT = process.env.FLOW_AUTO_WAIT_429 === '1';
 
 export interface ApiRequestOptions {
@@ -122,10 +123,11 @@ export interface PresignedUploadResult {
 /**
  * Performs a direct HTTP PUT to an S3/MinIO presigned URL.
  *
- * When STORAGE_PUBLIC_ENDPOINT is configured as http://minio:9000 (Docker-internal),
- * AWS SigV4 signs the Host header as "minio:9000". Running from the host machine,
- * we connect to 127.0.0.1:9000 while preserving the signed Host header verbatim so
- * the SigV4 signature validates cleanly in both Docker-internal and localhost setups.
+ * With STORAGE_PUBLIC_ENDPOINT=http://minio.localhost:9000 (RFC 6761), host
+ * scripts upload directly without Host-header spoofing. Fallback routing with
+ * Host preservation is retained only when the URL targets Docker-internal
+ * "minio" or when MINIO_HOST_OVERRIDE is explicitly set (e.g., legacy Linux
+ * NSS environments without *.localhost resolution).
  */
 export async function uploadToPresignedUrl(
   presignedUrl: string,
@@ -134,30 +136,43 @@ export async function uploadToPresignedUrl(
 ): Promise<PresignedUploadResult> {
   const parsed = new URL(presignedUrl);
   const isHttps = parsed.protocol === 'https:';
-  const connectHost =
-    parsed.hostname === 'minio' ? MINIO_HOST_OVERRIDE : parsed.hostname;
+  const explicitOverride = process.env.MINIO_HOST_OVERRIDE?.trim();
+  const useOverride =
+    parsed.hostname === 'minio' ||
+    (parsed.hostname === 'minio.localhost' && Boolean(explicitOverride));
+  const connectHost = useOverride
+    ? explicitOverride || MINIO_HOST_OVERRIDE
+    : parsed.hostname;
   const connectPort =
     parsed.port !== '' ? Number(parsed.port) : isHttps ? 443 : 80;
+  const needsHostHeader = connectHost !== parsed.hostname;
 
   if (IS_VERBOSE) {
+    const routingNote = needsHostHeader
+      ? `via ${connectHost}:${connectPort}, Host=${parsed.host}, `
+      : '';
     console.log(
-      `       -> PUT ${parsed.origin}${parsed.pathname} (via ${connectHost}:${connectPort}, Host=${parsed.host}, ${payload.byteLength} bytes)`,
+      `       -> PUT ${parsed.origin}${parsed.pathname} (${routingNote}${payload.byteLength} bytes)`,
     );
   }
 
   return new Promise<PresignedUploadResult>((resolve, reject) => {
     const transport = isHttps ? https : http;
+    const headers: Record<string, string> = {
+      'Content-Type': contentType,
+      'Content-Length': String(payload.byteLength),
+    };
+    if (needsHostHeader) {
+      headers.Host = parsed.host;
+    }
+
     const req = transport.request(
       {
         hostname: connectHost,
         port: connectPort,
         method: 'PUT',
         path: `${parsed.pathname}${parsed.search}`,
-        headers: {
-          Host: parsed.host,
-          'Content-Type': contentType,
-          'Content-Length': String(payload.byteLength),
-        },
+        headers,
       },
       (res) => {
         const chunks: Buffer[] = [];

@@ -6,6 +6,7 @@ import { pipeStreamToResponse } from './stream-response.util';
 interface MockResponseHandle {
   res: Response;
   headers: Map<string, string>;
+  writtenChunks: Buffer[];
   statusMock: jest.Mock;
   jsonMock: jest.Mock;
   typeMock: jest.Mock;
@@ -24,6 +25,7 @@ function createMockExpressResponse(
 
   let headersSent = false;
   let writableEndedFlag = false;
+  const writtenChunks: Buffer[] = [];
 
   const jsonMock = jest.fn();
   const statusMock = jest.fn().mockReturnValue({ json: jsonMock });
@@ -33,7 +35,8 @@ function createMockExpressResponse(
   });
 
   const writable = new Writable({
-    write(_chunk, _encoding, callback) {
+    write(chunk: Buffer | string, _encoding, callback) {
+      writtenChunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
       callback();
     },
   });
@@ -66,6 +69,7 @@ function createMockExpressResponse(
   return {
     res,
     headers,
+    writtenChunks,
     statusMock,
     jsonMock,
     typeMock,
@@ -92,6 +96,28 @@ describe('pipeStreamToResponse', () => {
     };
   });
 
+  it('pipes all upstream chunks cleanly to the response until EOF', async () => {
+    const body = new PassThrough();
+    const mockRes = createMockExpressResponse();
+
+    const finished = new Promise<void>((resolve) => {
+      mockRes.res.on('finish', () => resolve());
+    });
+
+    pipeStreamToResponse(body, mockRes.res, logger);
+
+    body.write(Buffer.from('chunk-1-'));
+    body.write(Buffer.from('chunk-2'));
+    body.end();
+
+    await finished;
+
+    expect(Buffer.concat(mockRes.writtenChunks).toString('utf8')).toBe(
+      'chunk-1-chunk-2',
+    );
+    expect(errorMock).not.toHaveBeenCalled();
+  });
+
   it('destroys and unpipes upstream stream when response closes early', () => {
     const body = new PassThrough();
     const unpipeSpy = jest.spyOn(body, 'unpipe');
@@ -105,6 +131,27 @@ describe('pipeStreamToResponse', () => {
     expect(unpipeSpy).toHaveBeenCalledWith(mockRes.res);
     expect(destroySpy).toHaveBeenCalledTimes(1);
     expect(body.destroyed).toBe(true);
+  });
+
+  it('destroys upstream stream mid-transfer on premature client disconnect without writing a 500 JSON envelope', () => {
+    const body = new PassThrough();
+    const unpipeSpy = jest.spyOn(body, 'unpipe');
+    const destroySpy = jest.spyOn(body, 'destroy');
+    const mockRes = createMockExpressResponse({ 'Content-Type': 'video/mp4' });
+    mockRes.setHeadersSent(true);
+
+    pipeStreamToResponse(body, mockRes.res, logger);
+
+    body.write(Buffer.from('partial-frame-bytes'));
+    mockRes.res.emit('close');
+    mockRes.res.emit('close');
+
+    expect(unpipeSpy).toHaveBeenCalledWith(mockRes.res);
+    expect(destroySpy).toHaveBeenCalledTimes(1);
+    expect(body.destroyed).toBe(true);
+    expect(mockRes.statusMock).not.toHaveBeenCalled();
+    expect(mockRes.jsonMock).not.toHaveBeenCalled();
+    expect(errorMock).not.toHaveBeenCalled();
   });
 
   it('clears pre-set media/cache headers and responds 500 JSON when stream errors before headers are sent', () => {
