@@ -46,6 +46,12 @@ export class UploadCompletionFailedException extends DomainException {
   }
 }
 
+export class InvalidUploadPartNumberException extends DomainException {
+  constructor(message = 'Part number exceeds allowed range for this upload') {
+    super('INVALID_PART_NUMBER', 400, message);
+  }
+}
+
 export class RangeNotSatisfiableException extends DomainException {
   constructor(
     totalSize?: number,

@@ -10,6 +10,7 @@ import { StorageService } from '../storage/storage.service';
 import { Video } from './entities/video.entity';
 import {
   ChannelNotFoundException,
+  InvalidUploadPartNumberException,
   InvalidVideoStatusException,
   RangeNotSatisfiableException,
   ShortCodeGenerationFailedException,
@@ -23,6 +24,7 @@ import { VideoStatus } from './video-status.enum';
 import {
   MAX_MULTIPART_PARTS,
   MAX_VIDEO_FILE_SIZE_BYTES,
+  MIN_S3_MULTIPART_PART_SIZE_BYTES,
   SHORT_CODE_MAX_RETRIES,
 } from './videos.constants';
 import { VideosService } from './videos.service';
@@ -420,6 +422,48 @@ describe('VideosService', () => {
         uploadId: video.upload_id,
         partNumber: 1,
       });
+    });
+
+    it('rejects partNumber exceeding ceiling derived from declared fileSize', async () => {
+      const channel = makeChannel();
+      const smallVideo = makeVideo({ file_size: 1024 });
+      videoRepository.findOneBy.mockResolvedValueOnce(smallVideo);
+      channelsService.findByUserId.mockResolvedValueOnce(channel);
+
+      await expect(
+        service.presignUploadPart(smallVideo.id, channel.user_id, {
+          partNumber: 2,
+        }),
+      ).rejects.toThrow(InvalidUploadPartNumberException);
+      expect(storageService.getPresignedUploadPartUrl).not.toHaveBeenCalled();
+
+      const maxFileVideo = makeVideo({ file_size: MAX_VIDEO_FILE_SIZE_BYTES });
+      const expectedMaxParts = Math.ceil(
+        MAX_VIDEO_FILE_SIZE_BYTES / MIN_S3_MULTIPART_PART_SIZE_BYTES,
+      );
+      videoRepository.findOneBy
+        .mockResolvedValueOnce(maxFileVideo)
+        .mockResolvedValueOnce(maxFileVideo);
+      channelsService.findByUserId
+        .mockResolvedValueOnce(channel)
+        .mockResolvedValueOnce(channel);
+      storageService.getPresignedUploadPartUrl.mockResolvedValueOnce({
+        url: 'http://minio:9000/videos/signed-part-2048',
+        expiresIn: 900,
+      });
+
+      const boundary = await service.presignUploadPart(
+        maxFileVideo.id,
+        channel.user_id,
+        { partNumber: expectedMaxParts },
+      );
+      expect(boundary.partNumber).toBe(expectedMaxParts);
+
+      await expect(
+        service.presignUploadPart(maxFileVideo.id, channel.user_id, {
+          partNumber: expectedMaxParts + 1,
+        }),
+      ).rejects.toThrow(InvalidUploadPartNumberException);
     });
   });
 
@@ -853,7 +897,7 @@ describe('VideosService', () => {
       });
     });
 
-    it('deletes assembled object and throws UploadCompletionFailedException when size exceeds 10 GiB', async () => {
+    it('deletes assembled object, marks video FAILED, and throws UploadCompletionFailedException when size exceeds 10 GiB', async () => {
       const channel = makeChannel();
       const video = makeVideo();
       videoRepository.findOneBy.mockResolvedValue(video);
@@ -862,6 +906,7 @@ describe('VideosService', () => {
       storageService.headObject.mockResolvedValue({
         contentLength: MAX_VIDEO_FILE_SIZE_BYTES + 1,
       });
+      const qb = makeUpdateQb(1);
 
       await expect(
         service.completeUpload(video.id, channel.user_id, {
@@ -873,6 +918,21 @@ describe('VideosService', () => {
         bucket: 'videos',
         key: video.storage_key,
       });
+      const setPayload = (
+        qb.set.mock.calls as Array<
+          [
+            {
+              status?: VideoStatus;
+              upload_id?: string | null;
+              processing_error?: string;
+            },
+          ]
+        >
+      )[0]?.[0];
+      expect(setPayload?.status).toBe(VideoStatus.FAILED);
+      expect(setPayload?.upload_id).toBeNull();
+      expect(setPayload?.processing_error).toContain('outside allowed bounds');
+      expect(qb.execute).toHaveBeenCalledTimes(1);
       expect(videoQueueService.enqueueVideoProcessing).not.toHaveBeenCalled();
     });
 

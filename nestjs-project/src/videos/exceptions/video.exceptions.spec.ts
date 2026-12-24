@@ -1,6 +1,7 @@
 import { DomainException } from '../../common/exceptions/domain.exception';
 import {
   ChannelNotFoundException,
+  InvalidUploadPartNumberException,
   InvalidVideoStatusException,
   RangeNotSatisfiableException,
   ShortCodeGenerationFailedException,
@@ -75,6 +76,22 @@ describe('video.exceptions', () => {
       errorCode: 'UPLOAD_COMPLETION_FAILED',
       httpStatus: 400,
       message: 'Invalid part ETag',
+    },
+    {
+      name: 'InvalidUploadPartNumberException (default)',
+      instance: new InvalidUploadPartNumberException(),
+      errorCode: 'INVALID_PART_NUMBER',
+      httpStatus: 400,
+      message: 'Part number exceeds allowed range for this upload',
+    },
+    {
+      name: 'InvalidUploadPartNumberException (custom)',
+      instance: new InvalidUploadPartNumberException(
+        'Part number 2 exceeds max 1',
+      ),
+      errorCode: 'INVALID_PART_NUMBER',
+      httpStatus: 400,
+      message: 'Part number 2 exceeds max 1',
     },
     {
       name: 'ShortCodeGenerationFailedException',
