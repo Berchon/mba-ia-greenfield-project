@@ -379,6 +379,32 @@ describe('VideoReconcilerService', () => {
       expect(result.expiredDraftsCleaned).toBe(0);
       expect(result.expiredDraftsSkippedConcurrent).toBe(1);
     });
+
+    it('should isolate per-row DB delete errors and continue cleaning remaining DRAFT rows', async () => {
+      const draft1 = makeVideo({ id: 'draft-err', upload_id: null });
+      const draft2 = makeVideo({ id: 'draft-ok', upload_id: null });
+      const draftSelect = makeSelectQb([draft1, draft2]);
+      const failingDelete = makeDeleteQb(0);
+      failingDelete.execute.mockRejectedValueOnce(new Error('DB deadlock'));
+      const okDelete = makeDeleteQb(1);
+      const emptyProcessing = makeSelectQb([]);
+
+      videoRepository.createQueryBuilder
+        .mockReturnValueOnce(draftSelect as never)
+        .mockReturnValueOnce(failingDelete as never)
+        .mockReturnValueOnce(okDelete as never)
+        .mockReturnValueOnce(emptyProcessing as never);
+
+      const result = await service.reconcile();
+
+      expect(result.expiredDraftsCleaned).toBe(1);
+      expect(errorSpy).toHaveBeenCalledWith(
+        expect.stringContaining(
+          'Failed to reconcile expired DRAFT video draft-err: DB deadlock',
+        ),
+      );
+      expect(okDelete.execute).toHaveBeenCalledTimes(1);
+    });
   });
 
   describe('stuck PROCESSING sweep', () => {
@@ -568,6 +594,46 @@ describe('VideoReconcilerService', () => {
         status: VideoStatus.FAILED,
         processing_error:
           'Video processing failed before status update could be persisted',
+      });
+    });
+
+    it('should isolate per-row errors and continue reconciling remaining PROCESSING rows', async () => {
+      const video1 = makeVideo({
+        id: 'vid-err',
+        status: VideoStatus.PROCESSING,
+      });
+      const video2 = makeVideo({
+        id: 'vid-ok',
+        status: VideoStatus.PROCESSING,
+      });
+      const emptyDrafts = makeSelectQb([]);
+      const processingSelect = makeSelectQb([video1, video2]);
+
+      videoRepository.createQueryBuilder
+        .mockReturnValueOnce(emptyDrafts as never)
+        .mockReturnValueOnce(processingSelect as never);
+      videoProcessingQueue.getJob
+        .mockRejectedValueOnce(
+          new Error(
+            'Redis error on http://minio:9000/videos/a/b.mp4?X-Amz-Signature=secret',
+          ),
+        )
+        .mockResolvedValueOnce(undefined);
+
+      const result = await service.reconcile();
+
+      expect(result.processingReenqueued).toBe(1);
+      expect(errorSpy).toHaveBeenCalledWith(
+        expect.stringContaining(
+          'Failed to reconcile stale PROCESSING video vid-err: Redis error on http://minio:9000/videos/a/b.mp4?[redacted]',
+        ),
+      );
+      expect(videoQueueService.enqueueVideoProcessing).toHaveBeenCalledTimes(1);
+      expect(videoQueueService.enqueueVideoProcessing).toHaveBeenCalledWith({
+        videoId: 'vid-ok',
+        channelId: video2.channel_id,
+        storageKey: video2.storage_key,
+        mimeType: video2.mime_type,
       });
     });
   });
