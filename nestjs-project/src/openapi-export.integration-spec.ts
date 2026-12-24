@@ -178,6 +178,12 @@ describe('exportSpec (integration)', () => {
     >;
 
     const expectedSchemas = [
+      'RegisterDto',
+      'ResendConfirmationDto',
+      'LoginDto',
+      'RefreshTokenDto',
+      'ForgotPasswordDto',
+      'ResetPasswordDto',
       'InitiateUploadDto',
       'PresignPartDto',
       'UploadPartInputDto',

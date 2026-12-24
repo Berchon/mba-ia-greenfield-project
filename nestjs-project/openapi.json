@@ -555,7 +555,7 @@
             }
           },
           "400": {
-            "description": "Validation failed",
+            "description": "Validation failed or partNumber exceeds allowed range for declared fileSize",
             "content": {
               "application/json": {
                 "schema": {
@@ -1313,27 +1313,107 @@
     "schemas": {
       "RegisterDto": {
         "type": "object",
-        "properties": {}
+        "properties": {
+          "email": {
+            "type": "string",
+            "description": "User email address.",
+            "format": "email",
+            "example": "user@example.com"
+          },
+          "password": {
+            "type": "string",
+            "description": "Account password.",
+            "minLength": 8,
+            "maxLength": 128,
+            "example": "StrongPass123!"
+          }
+        },
+        "required": [
+          "email",
+          "password"
+        ]
       },
       "ResendConfirmationDto": {
         "type": "object",
-        "properties": {}
+        "properties": {
+          "email": {
+            "type": "string",
+            "description": "Unconfirmed user email address.",
+            "format": "email",
+            "example": "user@example.com"
+          }
+        },
+        "required": [
+          "email"
+        ]
       },
       "LoginDto": {
         "type": "object",
-        "properties": {}
+        "properties": {
+          "email": {
+            "type": "string",
+            "description": "Registered user email address.",
+            "format": "email",
+            "example": "user@example.com"
+          },
+          "password": {
+            "type": "string",
+            "description": "User password.",
+            "example": "StrongPass123!"
+          }
+        },
+        "required": [
+          "email",
+          "password"
+        ]
       },
       "RefreshTokenDto": {
         "type": "object",
-        "properties": {}
+        "properties": {
+          "refresh_token": {
+            "type": "string",
+            "description": "Opaque refresh token previously issued by login or refresh.",
+            "example": "a1b2c3d4e5f6"
+          }
+        },
+        "required": [
+          "refresh_token"
+        ]
       },
       "ForgotPasswordDto": {
         "type": "object",
-        "properties": {}
+        "properties": {
+          "email": {
+            "type": "string",
+            "description": "Email address associated with the account to recover.",
+            "format": "email",
+            "example": "user@example.com"
+          }
+        },
+        "required": [
+          "email"
+        ]
       },
       "ResetPasswordDto": {
         "type": "object",
-        "properties": {}
+        "properties": {
+          "token": {
+            "type": "string",
+            "description": "Password reset token delivered by email.",
+            "example": "reset-token-value"
+          },
+          "new_password": {
+            "type": "string",
+            "description": "New account password.",
+            "minLength": 8,
+            "maxLength": 128,
+            "example": "NewStrongPass123!"
+          }
+        },
+        "required": [
+          "token",
+          "new_password"
+        ]
       },
       "InitiateUploadDto": {
         "type": "object",
