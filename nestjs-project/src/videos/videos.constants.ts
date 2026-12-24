@@ -16,6 +16,7 @@ export const MIME_TYPE_DEFAULT_EXTENSION: Record<AllowedVideoMimeType, string> =
   };
 
 export const MAX_VIDEO_FILE_SIZE_BYTES = 10_737_418_240; // 10 GiB
+export const MIN_S3_MULTIPART_PART_SIZE_BYTES = 5_242_880; // 5 MiB S3 non-final part minimum
 export const MAX_MULTIPART_PARTS = 10_000;
 export const SHORT_CODE_MAX_RETRIES = 5;
 export const MAX_TITLE_LENGTH = 200;

@@ -16,8 +16,10 @@ import storageConfig from '../src/config/storage.config';
 import { MailService } from '../src/mail/mail.service';
 import {
   PROCESS_VIDEO_JOB,
+  VIDEO_MAINTENANCE_QUEUE,
   VIDEO_PROCESSING_QUEUE,
   type ProcessVideoJobData,
+  type ReconcileVideosJobData,
 } from '../src/queue/queue.constants';
 import { StorageService } from '../src/storage/storage.service';
 import { cleanAllTables } from '../src/test/create-test-data-source';
@@ -93,6 +95,7 @@ describe('Videos Multipart Uploads & Owner Status (e2e)', () => {
   let storageCfg: ConfigType<typeof storageConfig>;
   let throttlerStorage: ThrottlerStorageService;
   let queue: Queue<ProcessVideoJobData>;
+  let maintenanceQueue: Queue<ReconcileVideosJobData>;
   let channelRepo: Repository<Channel>;
   let videoRepo: Repository<Video>;
   let originalBullmqPrefix: string | undefined;
@@ -139,6 +142,9 @@ describe('Videos Multipart Uploads & Owner Status (e2e)', () => {
     queue = moduleFixture.get<Queue<ProcessVideoJobData>>(
       getQueueToken(VIDEO_PROCESSING_QUEUE),
     );
+    maintenanceQueue = moduleFixture.get<Queue<ReconcileVideosJobData>>(
+      getQueueToken(VIDEO_MAINTENANCE_QUEUE),
+    );
     channelRepo = dataSource.getRepository(Channel);
     videoRepo = dataSource.getRepository(Video);
   }, 30000);
@@ -164,6 +170,9 @@ describe('Videos Multipart Uploads & Owner Status (e2e)', () => {
   afterAll(async () => {
     if (queue) {
       await queue.obliterate({ force: true }).catch(() => undefined);
+    }
+    if (maintenanceQueue) {
+      await maintenanceQueue.obliterate({ force: true }).catch(() => undefined);
     }
     if (app) {
       await app.close();

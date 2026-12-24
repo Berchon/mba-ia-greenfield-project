@@ -24,6 +24,9 @@ Note: `video-worker` starts automatically via `docker compose up -d` as a standa
 This project runs inside Docker. Always use the container for development:
 
 ```bash
+# Create local .env from example (first time only; or run `make env` from repository root)
+cp .env.example .env
+
 # Start containers (infrastructure + video-worker + idle nestjs-api shell)
 docker compose up -d
 
@@ -39,7 +42,7 @@ docker compose exec nestjs-api npm run start:dev
 
 Services (`nestjs-project/compose.yaml`):
 - `nestjs-api` — NestJS API container (`Dockerfile.dev` with `node:25.6.0-slim` + `ffmpeg`/`ffprobe`), port `3000`
-- `video-worker` — Standalone NestJS BullMQ worker (`src/worker.ts` via `scripts/worker-entrypoint.sh`, `init: true`, `stop_grace_period: 35s`, healthcheck polling `/tmp/worker-health`), no exposed port
+- `video-worker` — Standalone NestJS BullMQ worker (`src/worker.ts` via `scripts/worker-entrypoint.sh`, `init: true`, `stop_grace_period: 35s`, `cpus: ${VIDEO_WORKER_CPUS:-2}`, `mem_limit: ${VIDEO_WORKER_MEMORY:-2g}`, healthcheck polling `/tmp/worker-health`), no exposed port
 - `db` — PostgreSQL 17, port `5432`, database `streamtube`, user/password `streamtube`
 - `redis` — Redis 7 Alpine (`--appendonly yes --maxmemory-policy noeviction`), port `6379`
 - `minio` — S3-compatible object storage (pinned `ghcr.io/coollabsio/minio` digest, `MINIO_API_STALE_UPLOADS_EXPIRY=24h`, `MINIO_API_CORS_ALLOW_ORIGIN`, network alias `minio.localhost`), API port `9000`, console port `9001`
@@ -84,7 +87,7 @@ npm run migration:run                    # Run pending TypeORM migrations
 npm run migration:revert                 # Revert last TypeORM migration
 npm run openapi:export                   # Export OpenAPI specification to openapi.json
 
-npm test                                 # Unit + integration tests (use -- --runInBand for full run)
+npm test                                 # Unit + integration tests (configured with --runInBand)
 npm run test:watch                       # Tests in watch mode
 npm run test:cov                         # Coverage report
 npm run test:integration                 # Integration tests only (--runInBand)
@@ -113,8 +116,8 @@ make flow-video-large   # run from repository root: real 10 GiB non-blocking upl
 Integration and e2e suites share a single test database. They **must** be run with `--runInBand`:
 
 ```bash
-docker compose exec nestjs-api npm test -- --runInBand
-docker compose exec nestjs-api npm run test:e2e   # already configured
+docker compose exec nestjs-api npm test           # already configured with --runInBand
+docker compose exec nestjs-api npm run test:e2e   # already configured with --runInBand
 ```
 
 Parallel execution causes FK violations, deadlocks, and cross-suite contamination because suites truncate or seed shared tables concurrently.
@@ -186,7 +189,7 @@ NestJS 11 with standard modular structure. Source lives in `src/`, compiled outp
 - **`StorageModule` (`src/storage/`):** AWS SDK v3 (`@aws-sdk/client-s3`, `@aws-sdk/s3-request-presigner`) with dual S3 clients (`INTERNAL_S3_CLIENT` for container-to-MinIO API/worker operations; `PUBLIC_S3_CLIENT` for client-facing presigned upload part URLs), `forcePathStyle: true`, and `requestChecksumCalculation: 'WHEN_REQUIRED'`. Bucket/key conventions: `videos` bucket (`<channelId>/<videoId>/original.<ext>`) and `thumbnails` bucket (`<channelId>/<videoId>/thumbnail.jpg`).
 - **`QueueModule` (`src/queue/`):** BullMQ on Redis (`@nestjs/bullmq`, `bullmq`, `ioredis`), registering two queues: `video-processing` (`process-video` jobs with `ProcessVideoJobData: { videoId, channelId, storageKey, mimeType }`, deduplicated via `jobId: videoId`, 3 attempts with 5s exponential backoff) and `video-maintenance` (`reconcile-videos` jobs driven by the BullMQ v6 `video-reconcile` job scheduler), both scoped by configurable `BULLMQ_PREFIX`.
 - **`VideosModule` (`src/videos/`):** `Video` entity (`videos` table via `1797986153857-CreateVideos.ts`, linked to `channels` with `ON DELETE CASCADE`), `VideoStatus` enum (`DRAFT` → `PROCESSING` → `READY` | `FAILED`), 11-char Base64URL `short_code` (`short-code.util.ts`), RFC 9110 range parser (`range-parser.util.ts`), RFC 6266/5987 filename util (`video-filename.util.ts`), and safe stream piping/cleanup util (`stream-response.util.ts`). Max upload size: `10_737_418_240` bytes (10 GiB), max 10,000 parts; allowed MIME types: `video/mp4`, `video/webm`, `video/quicktime`, `video/x-matroska`.
-- **`WorkerModule` (`src/worker/` + `src/worker.ts`):** `VideoProcessingProcessor` consumes `video-processing` jobs with `WORKER_CONCURRENCY`, fetches an internal presigned GET URL, runs system `ffprobe` and `ffmpeg` via `FfmpegService` (`execFile`, timeout `FFMPEG_TIMEOUT_MS`), uploads a JPEG thumbnail (`<= 1280x720`, preserving aspect ratio, at `min(5s, 10% duration)` with `0s` fallback), and updates the video to `READY` (or `FAILED` with sanitized `processing_error` immediately on `PermanentMediaError`/missing object or after exhausting retries on transient failures). `WorkerHeartbeatService` maintains `/tmp/worker-health` for the Compose healthcheck. `VideoMaintenanceScheduler` upserts the BullMQ v6 `video-reconcile` job scheduler (job name `reconcile-videos`) on startup, or skips registration when `RECONCILE_ENABLED=false`; `VideoMaintenanceProcessor` (`concurrency: 1`) delegates to `VideoReconcilerService`, which acquires PostgreSQL session advisory lock `3040001` via a dedicated `QueryRunner` to abort/delete abandoned `DRAFT` uploads and re-enqueue or fail stuck `PROCESSING` records.
+- **`WorkerModule` (`src/worker/` + `src/worker.ts`):** `VideoProcessingProcessor` consumes `video-processing` jobs with `WORKER_CONCURRENCY`, fetches an internal presigned GET URL, runs system `ffprobe` and `ffmpeg` via `FfmpegService` (`execFile`, timeout `FFMPEG_TIMEOUT_MS`, restricted via `-protocol_whitelist http,https,tcp,tls` and `-format_whitelist mov,mp4,m4a,3gp,3g2,mj2,matroska,webm` to prevent SSRF via disguised playlists/concat scripts), uploads a JPEG thumbnail (`<= 1280x720`, preserving aspect ratio, at `min(5s, 10% duration)` with `0s` fallback), and updates the video to `READY` (or `FAILED` with sanitized `processing_error` immediately on `PermanentMediaError`/missing object or after exhausting retries on transient failures). `WorkerHeartbeatService` maintains `/tmp/worker-health` for the Compose healthcheck. `VideoMaintenanceScheduler` upserts the BullMQ v6 `video-reconcile` job scheduler (job name `reconcile-videos`) on startup, or skips registration when `RECONCILE_ENABLED=false`; `VideoMaintenanceProcessor` (`concurrency: 1`) delegates to `VideoReconcilerService`, which acquires PostgreSQL session advisory lock `3040001` via a dedicated `QueryRunner` to abort/delete abandoned `DRAFT` uploads and re-enqueue or fail stuck `PROCESSING` records.
 
 ### Video Endpoints (`/videos`)
 

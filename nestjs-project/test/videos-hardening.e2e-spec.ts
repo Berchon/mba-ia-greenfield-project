@@ -15,8 +15,10 @@ import { ValidationExceptionFilter } from '../src/common/filters/validation-exce
 import storageConfig from '../src/config/storage.config';
 import { MailService } from '../src/mail/mail.service';
 import {
+  VIDEO_MAINTENANCE_QUEUE,
   VIDEO_PROCESSING_QUEUE,
   type ProcessVideoJobData,
+  type ReconcileVideosJobData,
 } from '../src/queue/queue.constants';
 import { StorageService } from '../src/storage/storage.service';
 import { cleanAllTables } from '../src/test/create-test-data-source';
@@ -26,6 +28,7 @@ import {
   ALLOWED_VIDEO_MIME_TYPES,
   MAX_MULTIPART_PARTS,
   MAX_VIDEO_FILE_SIZE_BYTES,
+  MIN_S3_MULTIPART_PART_SIZE_BYTES,
 } from '../src/videos/videos.constants';
 
 interface AuthTokensBody {
@@ -62,6 +65,7 @@ describe('Videos HTTP Hardening (e2e)', () => {
   let storageCfg: ConfigType<typeof storageConfig>;
   let throttlerStorage: ThrottlerStorageService;
   let queue: Queue<ProcessVideoJobData>;
+  let maintenanceQueue: Queue<ReconcileVideosJobData>;
   let channelRepo: Repository<Channel>;
   let videoRepo: Repository<Video>;
   let originalBullmqPrefix: string | undefined;
@@ -107,6 +111,9 @@ describe('Videos HTTP Hardening (e2e)', () => {
     queue = moduleFixture.get<Queue<ProcessVideoJobData>>(
       getQueueToken(VIDEO_PROCESSING_QUEUE),
     );
+    maintenanceQueue = moduleFixture.get<Queue<ReconcileVideosJobData>>(
+      getQueueToken(VIDEO_MAINTENANCE_QUEUE),
+    );
     channelRepo = dataSource.getRepository(Channel);
     videoRepo = dataSource.getRepository(Video);
   }, 30000);
@@ -128,6 +135,9 @@ describe('Videos HTTP Hardening (e2e)', () => {
   afterAll(async () => {
     if (queue) {
       await queue.obliterate({ force: true }).catch(() => undefined);
+    }
+    if (maintenanceQueue) {
+      await maintenanceQueue.obliterate({ force: true }).catch(() => undefined);
     }
     if (app) {
       await app.close();
@@ -303,36 +313,65 @@ describe('Videos HTTP Hardening (e2e)', () => {
       }
     });
 
-    it('enforces partNumber bounds 1..10000 on presign and complete endpoints', async () => {
+    it('enforces partNumber DTO bounds (1..10000) and declared fileSize ceiling on presign and complete endpoints', async () => {
       const { accessToken } = await registerConfirmAndLogin(
         'hardening-parts@example.com',
       );
 
-      const init = await initTrackedUpload(accessToken, {
-        fileName: 'bounds.mp4',
+      const smallInit = await initTrackedUpload(accessToken, {
+        fileName: 'small-bounds.mp4',
         mimeType: 'video/mp4',
         fileSize: 1024,
       });
 
-      const firstPart = await request(app.getHttpServer())
-        .post(`/videos/${init.videoId}/uploads/parts`)
+      const smallFirstPart = await request(app.getHttpServer())
+        .post(`/videos/${smallInit.videoId}/uploads/parts`)
         .set('Authorization', `Bearer ${accessToken}`)
         .send({ partNumber: 1 })
         .expect(200);
-      expect((firstPart.body as PresignPartBody).partNumber).toBe(1);
+      expect((smallFirstPart.body as PresignPartBody).partNumber).toBe(1);
 
-      const maxPart = await request(app.getHttpServer())
-        .post(`/videos/${init.videoId}/uploads/parts`)
+      const smallExcessPart = await request(app.getHttpServer())
+        .post(`/videos/${smallInit.videoId}/uploads/parts`)
         .set('Authorization', `Bearer ${accessToken}`)
-        .send({ partNumber: MAX_MULTIPART_PARTS })
-        .expect(200);
-      expect((maxPart.body as PresignPartBody).partNumber).toBe(
-        MAX_MULTIPART_PARTS,
+        .send({ partNumber: 2 })
+        .expect(400);
+      expect(smallExcessPart.body as ErrorEnvelopeBody).toMatchObject({
+        statusCode: 400,
+        error: 'INVALID_PART_NUMBER',
+      });
+
+      const largeInit = await initTrackedUpload(accessToken, {
+        fileName: 'large-bounds.mp4',
+        mimeType: 'video/mp4',
+        fileSize: MAX_VIDEO_FILE_SIZE_BYTES,
+      });
+      const maxPartsFor10GiB = Math.ceil(
+        MAX_VIDEO_FILE_SIZE_BYTES / MIN_S3_MULTIPART_PART_SIZE_BYTES,
       );
+
+      const maxAllowedPart = await request(app.getHttpServer())
+        .post(`/videos/${largeInit.videoId}/uploads/parts`)
+        .set('Authorization', `Bearer ${accessToken}`)
+        .send({ partNumber: maxPartsFor10GiB })
+        .expect(200);
+      expect((maxAllowedPart.body as PresignPartBody).partNumber).toBe(
+        maxPartsFor10GiB,
+      );
+
+      const overCeilingPart = await request(app.getHttpServer())
+        .post(`/videos/${largeInit.videoId}/uploads/parts`)
+        .set('Authorization', `Bearer ${accessToken}`)
+        .send({ partNumber: maxPartsFor10GiB + 1 })
+        .expect(400);
+      expect(overCeilingPart.body as ErrorEnvelopeBody).toMatchObject({
+        statusCode: 400,
+        error: 'INVALID_PART_NUMBER',
+      });
 
       for (const invalidPartNumber of [0, -1, MAX_MULTIPART_PARTS + 1, 1.5]) {
         const res = await request(app.getHttpServer())
-          .post(`/videos/${init.videoId}/uploads/parts`)
+          .post(`/videos/${largeInit.videoId}/uploads/parts`)
           .set('Authorization', `Bearer ${accessToken}`)
           .send({ partNumber: invalidPartNumber })
           .expect(400);
@@ -343,7 +382,7 @@ describe('Videos HTTP Hardening (e2e)', () => {
       }
 
       const invalidCompleteRes = await request(app.getHttpServer())
-        .post(`/videos/${init.videoId}/uploads/complete`)
+        .post(`/videos/${largeInit.videoId}/uploads/complete`)
         .set('Authorization', `Bearer ${accessToken}`)
         .send({
           parts: [{ partNumber: MAX_MULTIPART_PARTS + 1, etag: '"abc"' }],
@@ -587,7 +626,7 @@ describe('Videos HTTP Hardening (e2e)', () => {
       const init = await initTrackedUpload(accessToken, {
         fileName: 'throttle-parts.mp4',
         mimeType: 'video/mp4',
-        fileSize: 1024,
+        fileSize: 65 * MIN_S3_MULTIPART_PART_SIZE_BYTES,
       });
 
       for (let i = 1; i <= 65; i++) {

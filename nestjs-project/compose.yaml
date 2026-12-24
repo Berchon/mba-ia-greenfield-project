@@ -26,6 +26,8 @@ services:
     init: true
     restart: unless-stopped
     stop_grace_period: 35s
+    cpus: ${VIDEO_WORKER_CPUS:-2}
+    mem_limit: ${VIDEO_WORKER_MEMORY:-2g}
     command: ["/bin/sh", "scripts/worker-entrypoint.sh"]
     volumes:
       - .:/home/node/app

@@ -6,8 +6,10 @@ import { randomUUID } from 'crypto';
 import queueConfig from '../config/queue.config';
 import {
   PROCESS_VIDEO_JOB,
+  VIDEO_MAINTENANCE_QUEUE,
   VIDEO_PROCESSING_QUEUE,
   type ProcessVideoJobData,
+  type ReconcileVideosJobData,
 } from './queue.constants';
 import { QueueModule } from './queue.module';
 import { VideoQueueService } from './video-queue.service';
@@ -16,6 +18,7 @@ describe('VideoQueueService (integration — Redis)', () => {
   let moduleRef: TestingModule;
   let videoQueueService: VideoQueueService;
   let queue: Queue<ProcessVideoJobData>;
+  let maintenanceQueue: Queue<ReconcileVideosJobData>;
   let originalBullmqPrefix: string | undefined;
   const createdJobIds: string[] = [];
 
@@ -37,6 +40,9 @@ describe('VideoQueueService (integration — Redis)', () => {
     queue = moduleRef.get<Queue<ProcessVideoJobData>>(
       getQueueToken(VIDEO_PROCESSING_QUEUE),
     );
+    maintenanceQueue = moduleRef.get<Queue<ReconcileVideosJobData>>(
+      getQueueToken(VIDEO_MAINTENANCE_QUEUE),
+    );
   });
 
   afterAll(async () => {
@@ -46,6 +52,9 @@ describe('VideoQueueService (integration — Redis)', () => {
     }
     if (queue) {
       await queue.obliterate({ force: true }).catch(() => undefined);
+    }
+    if (maintenanceQueue) {
+      await maintenanceQueue.obliterate({ force: true }).catch(() => undefined);
     }
     if (moduleRef) {
       await moduleRef.close();

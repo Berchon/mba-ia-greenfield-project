@@ -109,7 +109,8 @@ export class VideosController {
   })
   @ApiResponse({
     status: 400,
-    description: 'Validation failed',
+    description:
+      'Validation failed or partNumber exceeds allowed range for declared fileSize',
     schema: { $ref: getSchemaPath(ApiErrorEnvelope) },
   })
   @ApiResponse({

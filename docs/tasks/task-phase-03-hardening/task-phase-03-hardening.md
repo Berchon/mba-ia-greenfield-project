@@ -362,21 +362,21 @@ SI-2 (root, independent) — Unify presigned URL reachability via `minio.localho
 
 ## Deliverables
 
-- [ ] SI-1 — Harden `video-worker` bootstrap entrypoint, container healthcheck, and core infra defaults
-- [ ] SI-2 — Unify presigned URL reachability via `minio.localhost` and enforce S3 CORS
-- [ ] SI-3 — Register `video-maintenance` queue, reconciliation config, and BullMQ v6 job scheduler
-- [ ] SI-4 — Implement `VideoReconcilerService` with advisory lock, abandoned `DRAFT` cleanup, and stuck-`PROCESSING` recovery
-- [ ] SI-5 — Add full-pipeline video E2E suite with in-process `WorkerModule` and `BULLMQ_PREFIX` isolation
-- [ ] SI-6 — Build real 10 GiB non-blocking upload proof script and Makefile target
-- [ ] SI-7 — Rename `videos.module` integration test and expand unit tests for storage config, video utilities, exceptions, and 10 GiB DTO boundaries
-- [ ] SI-8 — Add real `FfmpegService` integration tests, range/stream edge-case coverage, HTTP-hardening E2E, and OpenAPI E2E alignment
-- [ ] SI-9 — Synchronize repository documentation, deployment notes, and testing guide
+- [x] SI-1 — Harden `video-worker` bootstrap entrypoint, container healthcheck, and core infra defaults
+- [x] SI-2 — Unify presigned URL reachability via `minio.localhost` and enforce S3 CORS
+- [x] SI-3 — Register `video-maintenance` queue, reconciliation config, and BullMQ v6 job scheduler
+- [x] SI-4 — Implement `VideoReconcilerService` with advisory lock, abandoned `DRAFT` cleanup, and stuck-`PROCESSING` recovery
+- [x] SI-5 — Add full-pipeline video E2E suite with in-process `WorkerModule` and `BULLMQ_PREFIX` isolation
+- [x] SI-6 — Build real 10 GiB non-blocking upload proof script and Makefile target
+- [x] SI-7 — Rename `videos.module` integration test and expand unit tests for storage config, video utilities, exceptions, and 10 GiB DTO boundaries
+- [x] SI-8 — Add real `FfmpegService` integration tests, range/stream edge-case coverage, HTTP-hardening E2E, and OpenAPI E2E alignment
+- [x] SI-9 — Synchronize repository documentation, deployment notes, and testing guide
 
 **Full test suites:**
 
-- [ ] Backend unit & integration tests pass (`cd nestjs-project && docker compose exec nestjs-api npm test -- --runInBand`)
-- [ ] Backend E2E tests pass (`cd nestjs-project && docker compose exec nestjs-api npm run test:e2e`)
-- [ ] Type checks pass (`cd nestjs-project && docker compose exec nestjs-api npx tsc --noEmit`)
-- [ ] Lint passes (`cd nestjs-project && docker compose exec nestjs-api npm run lint`)
-- [ ] Project builds successfully (`cd nestjs-project && docker compose exec nestjs-api npm run build`)
-- [ ] Manual-flow padded-MP4 helper tests pass (`node --test scripts/manual-flows/lib/padded-mp4.test.ts`)
+- [x] Backend unit & integration tests pass (`cd nestjs-project && docker compose exec nestjs-api npm test -- --runInBand`)
+- [x] Backend E2E tests pass (`cd nestjs-project && docker compose exec nestjs-api npm run test:e2e`)
+- [x] Type checks pass (`cd nestjs-project && docker compose exec nestjs-api npx tsc --noEmit`)
+- [x] Lint passes (`cd nestjs-project && docker compose exec nestjs-api npm run lint`)
+- [x] Project builds successfully (`cd nestjs-project && docker compose exec nestjs-api npm run build`)
+- [x] Manual-flow padded-MP4 helper tests pass (`node --test scripts/manual-flows/lib/padded-mp4.test.ts`)

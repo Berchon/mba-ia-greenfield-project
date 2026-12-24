@@ -10,6 +10,15 @@ const MAX_ERROR_MESSAGE_LENGTH = 500;
 const THUMBNAIL_SCALE_FILTER =
   'scale=w=min(1280\\,iw):h=min(720\\,ih):force_original_aspect_ratio=decrease';
 
+export const MEDIA_PROTOCOL_WHITELIST = 'http,https,tcp,tls';
+export const MEDIA_FORMAT_WHITELIST = 'mov,mp4,m4a,3gp,3g2,mj2,matroska,webm';
+export const MEDIA_INPUT_RESTRICTION_ARGS = [
+  '-protocol_whitelist',
+  MEDIA_PROTOCOL_WHITELIST,
+  '-format_whitelist',
+  MEDIA_FORMAT_WHITELIST,
+] as const;
+
 const TRANSIENT_ERRNO_CODES = new Set([
   'ENOENT',
   'EACCES',
@@ -113,6 +122,7 @@ export class FfmpegService {
     const args = [
       '-v',
       'error',
+      ...MEDIA_INPUT_RESTRICTION_ARGS,
       '-print_format',
       'json',
       '-show_format',
@@ -219,6 +229,7 @@ export class FfmpegService {
     const args = [
       '-v',
       'error',
+      ...MEDIA_INPUT_RESTRICTION_ARGS,
       '-ss',
       seekSeconds.toFixed(3),
       '-i',

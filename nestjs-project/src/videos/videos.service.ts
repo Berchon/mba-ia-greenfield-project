@@ -23,6 +23,7 @@ import {
 import { Video } from './entities/video.entity';
 import {
   ChannelNotFoundException,
+  InvalidUploadPartNumberException,
   InvalidVideoStatusException,
   RangeNotSatisfiableException,
   ShortCodeGenerationFailedException,
@@ -43,6 +44,7 @@ import { VideoStatus } from './video-status.enum';
 import {
   MAX_MULTIPART_PARTS,
   MAX_VIDEO_FILE_SIZE_BYTES,
+  MIN_S3_MULTIPART_PART_SIZE_BYTES,
   SHORT_CODE_MAX_RETRIES,
 } from './videos.constants';
 
@@ -256,6 +258,19 @@ export class VideosService {
   ): Promise<PresignPartResponseDto> {
     const video = await this.findOwnedVideoOrFail(videoId, userId);
     const uploadId = this.assertActiveDraftUpload(video, 'sign parts');
+    const maxAllowedPartNumber = Math.min(
+      MAX_MULTIPART_PARTS,
+      Math.max(
+        1,
+        Math.ceil(video.file_size / MIN_S3_MULTIPART_PART_SIZE_BYTES),
+      ),
+    );
+
+    if (dto.partNumber > maxAllowedPartNumber) {
+      throw new InvalidUploadPartNumberException(
+        `Part number ${dto.partNumber} exceeds the maximum of ${maxAllowedPartNumber} part(s) allowed for declared fileSize (${video.file_size} bytes)`,
+      );
+    }
 
     try {
       const { url, expiresIn } =
@@ -392,6 +407,7 @@ export class VideosService {
     }
 
     if (verifiedSize < 1 || verifiedSize > MAX_VIDEO_FILE_SIZE_BYTES) {
+      const reason = `Assembled video size (${verifiedSize} bytes) is outside allowed bounds (1..${MAX_VIDEO_FILE_SIZE_BYTES} bytes)`;
       try {
         await this.storageService.deleteObject({
           bucket: this.storageCfg.videosBucket,
@@ -402,9 +418,26 @@ export class VideosService {
           `Failed to delete out-of-bounds assembled object ${video.storage_key} for video ${video.id}: ${formatErrorMessage(deleteErr)}`,
         );
       }
-      throw new UploadCompletionFailedException(
-        `Assembled video size (${verifiedSize} bytes) is outside allowed bounds (1..${MAX_VIDEO_FILE_SIZE_BYTES} bytes)`,
-      );
+      try {
+        await this.videoRepository
+          .createQueryBuilder()
+          .update(Video)
+          .set({
+            status: VideoStatus.FAILED,
+            upload_id: null,
+            processing_error: reason,
+          })
+          .where('id = :id', { id: video.id })
+          .andWhere('status = :expectedStatus', {
+            expectedStatus: VideoStatus.DRAFT,
+          })
+          .execute();
+      } catch (dbErr) {
+        this.logger.warn(
+          `Failed to mark out-of-bounds video ${video.id} as FAILED: ${formatErrorMessage(dbErr)}`,
+        );
+      }
+      throw new UploadCompletionFailedException(reason);
     }
 
     const updateResult = await this.videoRepository
