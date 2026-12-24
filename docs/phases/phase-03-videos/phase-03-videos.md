@@ -594,18 +594,18 @@ SI-03.6 — depends on SI-03.2, SI-03.3, SI-03.4 (StorageService, QueueModule, V
 
 ## Deliverables
 
-- [ ] SI-03.1 — Set Up Infrastructure, Environment Config, and Dependencies
-- [ ] SI-03.2 — Implement StorageModule with Dual-Endpoint S3/MinIO Client
-- [ ] SI-03.3 — Implement QueueModule and Video Processing Queue Contract
-- [ ] SI-03.4 — Create Video Entity, Status Enum, Short Code Utility, and TypeORM Migration
-- [ ] SI-03.5 — Implement Multipart Video Upload Lifecycle and Owner Status Endpoints
-- [ ] SI-03.6 — Implement Standalone Video Processing Worker with FFprobe and FFmpeg
-- [ ] SI-03.7 — Implement Video Metadata, Byte-Range Streaming, Download, and Thumbnail Endpoints
+- [x] SI-03.1 — Set Up Infrastructure, Environment Config, and Dependencies
+- [x] SI-03.2 — Implement StorageModule with Dual-Endpoint S3/MinIO Client
+- [x] SI-03.3 — Implement QueueModule and Video Processing Queue Contract
+- [x] SI-03.4 — Create Video Entity, Status Enum, Short Code Utility, and TypeORM Migration
+- [x] SI-03.5 — Implement Multipart Video Upload Lifecycle and Owner Status Endpoints
+- [x] SI-03.6 — Implement Standalone Video Processing Worker with FFprobe and FFmpeg
+- [x] SI-03.7 — Implement Video Metadata, Byte-Range Streaming, Download, and Thumbnail Endpoints
 
 **Full test suites:**
 
-- [ ] Backend unit and integration tests pass (`cd nestjs-project && docker compose exec nestjs-api npm test -- --runInBand`)
-- [ ] E2E tests pass (`cd nestjs-project && docker compose exec nestjs-api npm run test:e2e`)
-- [ ] Type/compilation checks pass (`cd nestjs-project && docker compose exec nestjs-api npx tsc --noEmit`)
-- [ ] Project builds successfully (`cd nestjs-project && docker compose exec nestjs-api npm run build`)
-- [ ] Lint passes (`cd nestjs-project && docker compose exec nestjs-api npm run lint`)
+- [x] Backend unit and integration tests pass (`cd nestjs-project && docker compose exec nestjs-api npm test -- --runInBand`)
+- [x] E2E tests pass (`cd nestjs-project && docker compose exec nestjs-api npm run test:e2e`)
+- [x] Type/compilation checks pass (`cd nestjs-project && docker compose exec nestjs-api npx tsc --noEmit`)
+- [x] Project builds successfully (`cd nestjs-project && docker compose exec nestjs-api npm run build`)
+- [x] Lint passes (`cd nestjs-project && docker compose exec nestjs-api npm run lint`)
