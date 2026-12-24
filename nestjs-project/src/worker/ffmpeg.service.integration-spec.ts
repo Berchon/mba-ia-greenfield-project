@@ -116,12 +116,11 @@ describe('FfmpegService (integration — real ffprobe, ffmpeg, and MinIO presign
     }
   });
 
-  async function uploadFixtureToMinio(
-    filePath: string,
+  async function uploadBufferToMinio(
+    body: Buffer,
     keySuffix: string,
   ): Promise<{ key: string; presignedUrl: string }> {
     const key = `ffmpeg-int-${randomUUID()}/${keySuffix}`;
-    const body = await readFile(filePath);
     createdObjects.push({ bucket: storageCfg.videosBucket, key });
     await storageService.putObject({
       bucket: storageCfg.videosBucket,
@@ -135,6 +134,14 @@ describe('FfmpegService (integration — real ffprobe, ffmpeg, and MinIO presign
       key,
     });
     return { key, presignedUrl: url };
+  }
+
+  async function uploadFixtureToMinio(
+    filePath: string,
+    keySuffix: string,
+  ): Promise<{ key: string; presignedUrl: string }> {
+    const body = await readFile(filePath);
+    return uploadBufferToMinio(body, keySuffix);
   }
 
   it('probes a landscape lavfi clip and generates an aspect-preserving <=1280x720 JPEG thumbnail', async () => {
@@ -214,13 +221,14 @@ describe('FfmpegService (integration — real ffprobe, ffmpeg, and MinIO presign
 
   it('does not upscale clips already smaller than 1280x720 when generating thumbnails', async () => {
     const mp4Path = await generateLavfiMp4(workDir, 'small.mp4', 1, 640, 360);
+    const { presignedUrl } = await uploadFixtureToMinio(mp4Path, 'small.mp4');
 
-    const probe = await ffmpegService.probeVideo(mp4Path);
+    const probe = await ffmpegService.probeVideo(presignedUrl);
     expect(probe.width).toBe(640);
     expect(probe.height).toBe(360);
 
     const thumbnail = await ffmpegService.generateThumbnail(
-      mp4Path,
+      presignedUrl,
       probe.durationSeconds,
     );
     const thumbInfo = await probeJpegBufferDimensions(
@@ -230,6 +238,42 @@ describe('FfmpegService (integration — real ffprobe, ffmpeg, and MinIO presign
     );
     expect(thumbInfo.width).toBe(640);
     expect(thumbInfo.height).toBe(360);
+  }, 15000);
+
+  it('rejects disguised HLS playlists, ffconcat scripts, and local file paths via protocol/format whitelists', async () => {
+    const hlsPayload = Buffer.from(
+      [
+        '#EXTM3U',
+        '#EXT-X-VERSION:3',
+        '#EXT-X-TARGETDURATION:10',
+        '#EXTINF:10.0,',
+        'http://127.0.0.1:1/ssrf-probe.ts',
+        '#EXT-X-ENDLIST',
+      ].join('\n'),
+    );
+    const { presignedUrl: hlsUrl } = await uploadBufferToMinio(
+      hlsPayload,
+      'disguised-hls.mp4',
+    );
+    await expect(ffmpegService.probeVideo(hlsUrl)).rejects.toThrow(
+      PermanentMediaError,
+    );
+
+    const concatPayload = Buffer.from(
+      "ffconcat version 1.0\nfile 'http://127.0.0.1:1/ssrf-probe.mp4'\n",
+    );
+    const { presignedUrl: concatUrl } = await uploadBufferToMinio(
+      concatPayload,
+      'disguised-concat.mp4',
+    );
+    await expect(ffmpegService.probeVideo(concatUrl)).rejects.toThrow(
+      PermanentMediaError,
+    );
+
+    const localMp4 = await generateLavfiMp4(workDir, 'local.mp4', 1, 320, 240);
+    await expect(ffmpegService.probeVideo(localMp4)).rejects.toThrow(
+      PermanentMediaError,
+    );
   }, 15000);
 
   it('rejects corrupt non-video bytes over a real presigned URL with PermanentMediaError and redacts query credentials', async () => {

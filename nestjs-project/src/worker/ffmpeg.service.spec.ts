@@ -5,6 +5,7 @@ import queueConfig from '../config/queue.config';
 import {
   computeThumbnailSeekSeconds,
   FfmpegService,
+  MEDIA_INPUT_RESTRICTION_ARGS,
   PermanentMediaError,
   sanitizeMediaErrorMessage,
   TransientMediaError,
@@ -127,6 +128,7 @@ describe('FfmpegService', () => {
         [
           '-v',
           'error',
+          ...MEDIA_INPUT_RESTRICTION_ARGS,
           '-print_format',
           'json',
           '-show_format',
@@ -392,7 +394,14 @@ describe('FfmpegService', () => {
       expect(execFileSpy).toHaveBeenCalledTimes(1);
       expect(execFileSpy).toHaveBeenCalledWith(
         'ffmpeg',
-        expect.arrayContaining(['-ss', '5.000', '-frames:v', '1', 'pipe:1']),
+        expect.arrayContaining([
+          ...MEDIA_INPUT_RESTRICTION_ARGS,
+          '-ss',
+          '5.000',
+          '-frames:v',
+          '1',
+          'pipe:1',
+        ]),
         expect.objectContaining({
           encoding: 'buffer',
           timeout: 15000,
