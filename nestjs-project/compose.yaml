@@ -1,6 +1,6 @@
 services:
   nestjs-api:
-    build: 
+    build:
       context: .
       dockerfile: Dockerfile.dev
     ports:
@@ -10,8 +10,48 @@ services:
     depends_on:
       db:
         condition: service_healthy
+      redis:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+      minio-init:
+        condition: service_completed_successfully
       mailpit:
         condition: service_started
+
+  video-worker:
+    build:
+      context: .
+      dockerfile: Dockerfile.dev
+    init: true
+    restart: unless-stopped
+    stop_grace_period: 35s
+    cpus: ${VIDEO_WORKER_CPUS:-2}
+    mem_limit: ${VIDEO_WORKER_MEMORY:-2g}
+    command: ["/bin/sh", "scripts/worker-entrypoint.sh"]
+    volumes:
+      - .:/home/node/app
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "const fs=require('node:fs');try{const s=JSON.parse(fs.readFileSync('/tmp/worker-health','utf8'));if(!Number.isInteger(s.pid)||s.pid<=0||typeof s.timestamp!=='number')process.exit(1);process.kill(s.pid,0);if(Date.now()-s.timestamp>35000)process.exit(1);}catch{process.exit(1);}",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+      minio-init:
+        condition: service_completed_successfully
 
   db:
     image: postgres:17
@@ -27,10 +67,105 @@ services:
       timeout: 5s
       retries: 5
 
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory-policy", "noeviction"]
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  minio:
+    # Official minio/minio and quay.io/minio/minio repos are unavailable;
+    # pin the third-party mirror by immutable digest for local dev/testing.
+    # See docs/deployment-notes.md for production object storage guidance.
+    image: ghcr.io/coollabsio/minio:RELEASE.2025-10-15T17-29-55Z@sha256:69b55a1c1c5dc285ce04db96689f5b2102317fc77a50680a1874ca6efd1c87f9
+    command: ["server", "/data", "--console-address", ":9001"]
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    environment:
+      MINIO_ROOT_USER: ${STORAGE_ACCESS_KEY:-streamtube}
+      MINIO_ROOT_PASSWORD: ${STORAGE_SECRET_KEY:-streamtube-secret}
+      # MinIO rejects S3 AbortIncompleteMultipartUpload XML lifecycle rules;
+      # enforce the 24h abort-incomplete-multipart policy server-wide.
+      # In production (AWS S3/R2), configure AbortIncompleteMultipartUpload
+      # (DaysAfterInitiation: 1) on the videos bucket — see docs/deployment-notes.md.
+      MINIO_API_STALE_UPLOADS_EXPIRY: 24h
+      MINIO_API_STALE_UPLOADS_CLEANUP_INTERVAL: 6h
+      MINIO_API_CORS_ALLOW_ORIGIN: ${MINIO_API_CORS_ALLOW_ORIGIN:-http://localhost:3001,http://127.0.0.1:3001}
+    networks:
+      default:
+        aliases:
+          - minio.localhost
+    volumes:
+      - minio_data:/data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  minio-init:
+    image: ghcr.io/coollabsio/minio:RELEASE.2025-10-15T17-29-55Z@sha256:69b55a1c1c5dc285ce04db96689f5b2102317fc77a50680a1874ca6efd1c87f9
+    depends_on:
+      minio:
+        condition: service_healthy
+    environment:
+      STORAGE_ACCESS_KEY: ${STORAGE_ACCESS_KEY:-streamtube}
+      STORAGE_SECRET_KEY: ${STORAGE_SECRET_KEY:-streamtube-secret}
+      STORAGE_VIDEOS_BUCKET: ${STORAGE_VIDEOS_BUCKET:-videos}
+      STORAGE_THUMBNAILS_BUCKET: ${STORAGE_THUMBNAILS_BUCKET:-thumbnails}
+      MINIO_API_CORS_ALLOW_ORIGIN: ${MINIO_API_CORS_ALLOW_ORIGIN:-http://localhost:3001,http://127.0.0.1:3001}
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        set -ef
+        mc alias set local http://minio:9000 "$$STORAGE_ACCESS_KEY" "$$STORAGE_SECRET_KEY"
+        mc mb --ignore-existing "local/$$STORAGE_VIDEOS_BUCKET"
+        mc mb --ignore-existing "local/$$STORAGE_THUMBNAILS_BUCKET"
+        cfg=$$(mc admin config get local api)
+        case "$$cfg" in
+          *stale_uploads_expiry=24h*) ;;
+          *) echo "Expected stale_uploads_expiry=24h, got: $$cfg"; exit 1 ;;
+        esac
+        found_cors=0
+        while IFS= read -r line; do
+          if [ "$$line" = "# MINIO_API_CORS_ALLOW_ORIGIN=$$MINIO_API_CORS_ALLOW_ORIGIN" ]; then
+            found_cors=1
+            break
+          fi
+          case "$$line" in
+            "api "*)
+              for tok in $$line; do
+                if [ "$$tok" = "cors_allow_origin=$$MINIO_API_CORS_ALLOW_ORIGIN" ]; then
+                  found_cors=1
+                  break
+                fi
+              done
+              ;;
+          esac
+        done <<EOF
+        $$cfg
+        EOF
+        if [ "$$found_cors" -ne 1 ]; then
+          echo "Expected cors_allow_origin=$$MINIO_API_CORS_ALLOW_ORIGIN, got: $$cfg"
+          exit 1
+        fi
+        mc ls local
+
   mailpit:
     image: axllent/mailpit
     ports:
       - "1025:1025"
       - "8025:8025"
 
-
+volumes:
+  redis_data:
+  minio_data:

@@ -1,0 +1,11 @@
+{
+  "skill-activation-reminder": {
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "./hooks/remind-skills.sh",
+        "timeout": 5
+      }
+    ]
+  }
+}

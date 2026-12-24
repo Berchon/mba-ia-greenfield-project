@@ -8,32 +8,41 @@ More info in the project overview: [docs/project-plan.md](docs/project-plan.md)
 
 ## Repository Structure
 
-This is a monorepo with two main areas:
+This is a monorepo with three main areas:
 
-- `nestjs-project/` — Backend API (NestJS 11, TypeScript, Express). Contains modules for users, channels, videos, comments, etc.
-- `docs/` — Project documentation, architecture diagrams, and planning.
-- `next-frontend/` (Next.js) — not yet initialized
+- `nestjs-project/` — Backend API and standalone video worker (NestJS 11, TypeScript, Express, TypeORM, BullMQ). Implemented modules: `auth`, `users`, `channels`, `mail`, `storage`, `queue`, `videos`, `worker`, `common`, `config`, `database`, and `swagger`.
+- `next-frontend/` — Frontend web application (Next.js, Phases 01–02 implemented; Phase 03 video UI is out of scope).
+- `docs/` — Project documentation, architecture diagrams, technical decisions, deployment notes, and phase planning artifacts.
 
 ## Architecture (C4 Container Diagram)
 
-See `docs/diagrams/software-arch.mermaid` for the full diagram. Key containers:
+See `docs/diagrams/software-arch.mermaid` for the full target diagram. Implemented containers (Phases 01–03):
 
-- **Frontend** (Next.js) → calls API via REST, streams from Object Storage
-- **API** (Nest.js) → business rules, auth, reads/writes DB, uploads to storage, publishes jobs to queue, sends emails
-- **Video Worker** (FFmpeg) → consumes jobs from queue, processes videos, updates DB and storage
-- **Database** (PostgreSQL) → users, channels, videos, comments, likes
-- **Object Storage** (S3/MinIO) → video files and thumbnails
-- **Message Queue** (TBD) → video processing job queue
-- **Email Service** (SMTP) → account confirmation and password recovery
+- **Frontend** (Next.js) → calls API via REST (auth/users/channels implemented; Phase 03 video streaming/download/thumbnails are API-proxied via `/videos/:shortCode/*`)
+- **API** (`nestjs-api`, NestJS 11) → business rules, JWT auth, reads/writes DB, orchestrates direct-to-storage multipart uploads via presigned URLs, proxies byte-range streaming/download/thumbnails, enqueues video processing jobs, sends emails
+- **Video Worker** (`video-worker`, NestJS standalone app `src/worker.ts` + `WorkerModule` + system `ffmpeg`/`ffprobe` + container healthcheck via `/tmp/worker-health`) → consumes BullMQ jobs from Redis (`video-processing` and `video-maintenance`), probes video metadata and extracts JPEG thumbnails over internal presigned S3 GET URLs, uploads thumbnails to object storage, updates PostgreSQL, and runs periodic reconciliation (`VideoReconcilerService`)
+- **Database** (`db`, PostgreSQL 17) → `users`, `channels`, `refresh_tokens`, `verification_tokens`, `videos` (comments and likes planned for later phases)
+- **Object Storage** (`minio`, S3-compatible / AWS SDK v3) → dedicated `videos` (`<channelId>/<videoId>/original.<ext>`) and `thumbnails` (`<channelId>/<videoId>/thumbnail.jpg`) buckets, unified presigned URL reachability via `http://minio.localhost:9000` (Compose alias), and CORS enforced via `MINIO_API_CORS_ALLOW_ORIGIN`
+- **Message Queue** (`redis`, Redis 7 Alpine with `--appendonly yes --maxmemory-policy noeviction` + BullMQ via `@nestjs/bullmq`) → `video-processing` queue (`process-video` jobs, 3 attempts with exponential backoff) and `video-maintenance` queue (`reconcile-videos` job scheduler)
+- **Email Service** (`mailpit` in local dev, SMTP) → account confirmation and password recovery
+
+## Videos & Media Processing (Phase 03)
+
+- **Upload strategy:** Non-blocking direct-to-storage S3 multipart upload for files up to 10 GiB (`video/mp4`, `video/webm`, `video/quicktime`, `video/x-matroska`). `POST /videos/uploads/init` pre-registers the video as `DRAFT` with a unique 11-character Base64URL `short_code` (`node:crypto` + PostgreSQL `UNIQUE` constraint) and starts the S3 multipart upload; clients upload chunks directly to object storage using presigned part URLs and finalize via `POST /videos/:id/uploads/complete`.
+- **Lifecycle:** `DRAFT` → `PROCESSING` → `READY` | `FAILED` (stored in `videos` table, linked to `channels` via `channel_id` FK with `ON DELETE CASCADE`; persists `duration_seconds`, `width`, `height`, `thumbnail_key`, and `processing_error`).
+- **Async processing & reconciliation:** `QueueModule` (`BullMQ` on Redis) enqueues `process-video` jobs (deduplicated via `jobId: videoId`) and registers the `video-maintenance` queue for periodic `reconcile-videos` job scheduling. The standalone `video-worker` Compose service (`src/worker.ts` via `scripts/worker-entrypoint.sh`, with `/tmp/worker-health` container healthcheck) probes duration/dimensions with `ffprobe`, generates a JPEG thumbnail (`<= 1280x720`, preserving aspect ratio, at `min(5s, 10% duration)` with `0s` fallback) with `ffmpeg`, and marks the video `READY` (or `FAILED` with sanitized `processing_error` on permanent errors or retry exhaustion). `VideoReconcilerService` runs under PostgreSQL session advisory lock `3040001` to abort/delete abandoned `DRAFT` uploads and re-enqueue or fail stuck `PROCESSING` videos (configured via `RECONCILE_ENABLED`, `RECONCILE_INTERVAL_MS`, `RECONCILE_DRAFT_TTL_HOURS`, `RECONCILE_PROCESSING_STALE_MINUTES`, `RECONCILE_BATCH_SIZE`).
+- **Large upload proof:** run `make flow-video-large` from the repository root to execute the real 10 GiB non-blocking direct-to-storage multipart upload proof against `http://minio.localhost:9000` and `video-worker` (or `PROOF_SIZE_BYTES=12582912 make flow-video-large` for a quick smoke run).
+- **Delivery:** Public API-proxied endpoints (`@Public()`, `READY` videos only): `GET /videos/:shortCode` (metadata), `GET /videos/:shortCode/stream` (RFC 9110 Byte-Range `206 Partial Content` / `200 OK` / `416`), `GET /videos/:shortCode/download` (`Content-Disposition: attachment`), and `GET /videos/:shortCode/thumbnail` (`image/jpeg`, `Cache-Control: public, max-age=86400`).
+- See [nestjs-project/CLAUDE.md](nestjs-project/CLAUDE.md) for the complete endpoint table, environment variables, Compose services, and worker commands, and [docs/deployment-notes.md](docs/deployment-notes.md) for production infrastructure notes.
 
 ## Docker Networking
 
-This project runs entirely in Docker containers. When configuring connections between services (database, cache, queue, etc.), **always use the Docker Compose service name** as the host — never `localhost` or `127.0.0.1`.
+This project runs entirely in Docker containers. When configuring connections between services (database, cache, queue, storage, mail, etc.), **always use the Docker Compose service name** as the host — never `localhost` or `127.0.0.1`.
 
-Inside a container, `localhost` refers to the container itself, not the host machine or other containers. Services communicate through the Docker Compose network using their service names (e.g., `db`, `nestjs-api`).
+Inside a container, `localhost` refers to the container itself, not the host machine or other containers. Services communicate through the Docker Compose network using their service names (e.g., `db`, `redis`, `minio`, `mailpit`, `nestjs-api`, `video-worker`).
 
-- **Correct:** `DB_HOST=db` (the Compose service name)
-- **Wrong:** `DB_HOST=localhost`
+- **Correct:** `DB_HOST=db`, `REDIS_HOST=redis`, `STORAGE_INTERNAL_ENDPOINT=http://minio:9000` (Compose service names)
+- **Wrong:** `DB_HOST=localhost`, `REDIS_HOST=127.0.0.1`
 
 This applies to all environment variables, configuration files, and code that references service hosts.
 
@@ -105,3 +114,54 @@ Skip documentation lookup only for trivial operations such as:
 
 If a library is involved and there is uncertainty, documentation lookup is mandatory.
 If the documentation returned does not match the installed version, flag the discrepancy before proceeding.
+
+## Language Policy
+
+- **Chat conversations:** All discussions, explanations, questions, and replies in chat MUST be written in **Brazilian Portuguese (pt-BR)**.
+- **Repository artifacts:** All repository artifacts MUST be written in **English**:
+  - Instructions, technical decisions, planning artifacts (`context.md`, `validation.md`, `library-refs.md`, `phase-NN-<slug>.md`, `progress.md`), and governance docs
+  - Source code, identifiers, types, comments, log messages, error messages, and tests
+  - Git branch names and Conventional Commit messages
+
+Exception: `INSTRUCTIONS.md` is preserved verbatim in Portuguese as the official challenge statement.
+
+## Antigravity Foundation & Governance
+
+`INSTRUCTIONS.md` has final authority over all rules and acceptance criteria in this repository.
+
+- **Synchronized instruction files:** `AGENTS.md` and `GEMINI.md` are symlinks to `CLAUDE.md` at the repository root, `nestjs-project/`, and `next-frontend/` (deduplicated automatically by Antigravity).
+- **Ported Antigravity foundation (`.agents/`):**
+  - **Skills:** `.agents/skills.json` registers `.claude/skills` and `.agents/skills` without duplicating files.
+  - **Rules:** `.agents/rules/*.md` holds the 17 glob-triggered rules (`trigger: glob`) ported from `.claude/rules/`.
+  - **Hook:** `.agents/hooks.json` runs `.agents/hooks/remind-skills.sh` on `PreInvocation` (`invocationNum == 0`).
+  - **Workspace Plugin:** `.agents/plugins/streamtube-workflow/` bundles the 6 read-only pipeline subagents, the independent `reviewer` subagent, and project-scoped MCP servers (`streamtube-postgres` and `streamtube-context7`; `streamtube-postgres` targets `localhost` intentionally because the MCP server executes on the host via `npx`, mirroring `.mcp.json`).
+  - **Sync Script:** `.agents/scripts/sync-from-claude.py` regenerates `.agents/rules/*.md` and the 6 ported pipeline subagents from `.claude/` sources; verify parity with `python3 .agents/scripts/sync-from-claude.py --check`.
+
+### Claude Code to Antigravity Tool Mapping
+
+When executing skills in `.claude/skills/`, map Claude Code tool names to Antigravity native tools:
+
+| Claude Code Tool | Antigravity Equivalent |
+| :--- | :--- |
+| `AskUserQuestion` | `ask_question` |
+| `Agent` (`subagent_type`) | `invoke_subagent` (using workspace plugin agents in `.agents/plugins/streamtube-workflow/agents/`) |
+| `TaskCreate` / `TaskUpdate` | `update_steps` |
+| `Read` / `Edit` / `Write` | `read_file` / `edit_file` / `write_file` |
+| `Bash` / `Grep` / `Glob` | `run_command` (prefer `rg`, `grep`, `find`, `stat` inside sandbox) |
+| `WebSearch` | `search_web` |
+| `context7` MCP | `streamtube-context7` MCP server (`.agents/plugins/streamtube-workflow/mcp_config.json`) |
+
+### `next-task` Trigger & Post-Stage Review Gate
+
+- **`"próxima task"` / `"next task"` / `"qual o próximo passo"` / `/next-task`:** activate `.agents/skills/next-task/SKILL.md` (strictly read-only). This is the **only** command that runs `agy models` (`BypassSandbox: true`), displays the full live model table, dynamically computes Executor/Reviewer recommendations based on real task complexity, prints the exact next command, and **STOPS**. Execution commands (`/research`, `/plan-*`, `/implement`) run directly without reprinting the model table.
+- **After completing any pipeline stage (`/research`, `/plan-*`, `/implement` per `SI-NN.x`, or closing):** follow `.agents/workflow/WORKFLOW_RULES.md` §5–§6 automatically **before** presenting the final summary or committing:
+  - On **code stages** (`/implement` / `SI-NN.x`), run `simplify` on changed code **before** calling the Reviewer, then re-run affected tests/`tsc`/`lint`. Skip `simplify` on docs-only stages (`/research`, `/plan-*`), and **never** run `simplify` after `APPROVED`.
+  - Invoke the independent Reviewer (`agy --model <MODEL_ID>` if a different Reviewer model was specified; otherwise `invoke_subagent` with `TypeName: "reviewer"` in read-only mode) and iterate until `APPROVED` (circuit breaker: max **3 rounds**, then escalate to the human).
+
+### Governance Documents (Progressive Disclosure)
+
+Consult on demand before starting or auditing any stage or Step Implementation:
+
+- `.agents/workflow/WORKFLOW_RULES.md` — Stage/SI execution protocol, `next-task` dynamic model selection, `simplify` + independent review consensus loop, Docker DoD gates, and Git Flow rules.
+- `.agents/workflow/models-reference.md` — Dynamic model and effort catalog (`agy models`, 15-day revalidation policy).
+- `.agents/workflow/ACCEPTANCE_CHECKLIST.md` — Universal and active-phase acceptance criteria and automatic-failure checks (`INSTRUCTIONS.md` mirror).

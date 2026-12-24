@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { exportSpec } from './openapi-export';
 
 describe('exportSpec (integration)', () => {
@@ -127,5 +127,87 @@ describe('exportSpec (integration)', () => {
         expect((operation.summary as string).length).toBeGreaterThan(0);
       }
     }
+  });
+
+  it('includes all Phase 03 /videos/* endpoints with expected security and non-empty summaries', () => {
+    const paths = document.paths as Record<
+      string,
+      Record<string, Record<string, unknown>>
+    >;
+
+    const protectedVideoEndpoints = [
+      { path: '/videos/uploads/init', method: 'post' },
+      { path: '/videos/{id}/uploads/parts', method: 'post' },
+      { path: '/videos/{id}/uploads/parts', method: 'get' },
+      { path: '/videos/{id}/uploads/complete', method: 'post' },
+      { path: '/videos/{id}/uploads/abort', method: 'post' },
+      { path: '/videos/{id}/status', method: 'get' },
+    ];
+
+    for (const { path, method } of protectedVideoEndpoints) {
+      const operation = paths[path]?.[method];
+      expect(operation).toBeDefined();
+      expect(typeof operation.summary).toBe('string');
+      expect((operation.summary as string).length).toBeGreaterThan(0);
+      const security = operation.security as Array<Record<string, unknown>>;
+      expect(security).toBeDefined();
+      expect(security.some((req) => 'access-token' in req)).toBe(true);
+    }
+
+    const publicVideoEndpoints = [
+      { path: '/videos/{shortCode}', method: 'get' },
+      { path: '/videos/{shortCode}/stream', method: 'get' },
+      { path: '/videos/{shortCode}/download', method: 'get' },
+      { path: '/videos/{shortCode}/thumbnail', method: 'get' },
+    ];
+
+    for (const { path, method } of publicVideoEndpoints) {
+      const operation = paths[path]?.[method];
+      expect(operation).toBeDefined();
+      expect(typeof operation.summary).toBe('string');
+      expect((operation.summary as string).length).toBeGreaterThan(0);
+      expect(operation.security).toBeUndefined();
+    }
+  });
+
+  it('emits populated schemas for Phase 03 video request and response DTOs', () => {
+    const components = document.components as Record<string, unknown>;
+    const schemas = components.schemas as Record<
+      string,
+      Record<string, unknown>
+    >;
+
+    const expectedSchemas = [
+      'RegisterDto',
+      'ResendConfirmationDto',
+      'LoginDto',
+      'RefreshTokenDto',
+      'ForgotPasswordDto',
+      'ResetPasswordDto',
+      'InitiateUploadDto',
+      'PresignPartDto',
+      'UploadPartInputDto',
+      'CompleteUploadDto',
+      'InitiateUploadResponseDto',
+      'PresignPartResponseDto',
+      'ListUploadPartsResponseDto',
+      'CompleteUploadResponseDto',
+      'VideoStatusResponseDto',
+      'PublicVideoResponseDto',
+    ];
+
+    for (const schemaName of expectedSchemas) {
+      expect(schemas[schemaName]).toBeDefined();
+      const props = schemas[schemaName].properties as Record<string, unknown>;
+      expect(Object.keys(props ?? {}).length).toBeGreaterThan(0);
+    }
+  });
+
+  it('matches the committed nestjs-project/openapi.json file', () => {
+    const committedPath = resolve(__dirname, '..', 'openapi.json');
+    const committedDocument = JSON.parse(
+      readFileSync(committedPath, 'utf-8'),
+    ) as Record<string, unknown>;
+    expect(committedDocument).toEqual(document);
   });
 });
